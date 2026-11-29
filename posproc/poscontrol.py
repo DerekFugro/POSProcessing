@@ -37,6 +37,8 @@ ACK_CODES = {0: "not applicable", 1: "accepted", 2: "accepted (too long)", 3: "a
              4: "parameter error", 5: "not applicable in current state", 6: "data not available",
              7: "message start error", 8: "message end error", 9: "byte count error", 10: "checksum error"}
 
+LEVER_MISMATCH = "mismatch"   # leverarms.MISMATCH (not imported: leverarms imports this module)
+
 # what the keeper is doing, for the status light
 IDLE, SWITCHING, FAILED = "", "switching", "failed"
 
@@ -63,10 +65,10 @@ def parse_ack(buf: bytes) -> tuple[int, int] | None:
     return rid, code
 
 
-def send_navigate(host: str, port: int = CONTROL_PORT, retry_s: float = CONNECT_RETRY_S,
-                  stop: threading.Event | None = None) -> str:
-    """Send Navigate once. Returns a plain-language result for the log. Raises OSError if the
-    control port could not be reached within retry_s."""
+def send_message(host: str, port: int, message: bytes, retry_s: float = CONNECT_RETRY_S,
+                 stop: threading.Event | None = None) -> str:
+    """Send one control message. Returns a plain-language result for the log. Raises OSError if
+    the control port could not be reached within retry_s (it takes one client at a time)."""
     t0 = time.monotonic()
     while True:
         try:
@@ -77,7 +79,7 @@ def send_navigate(host: str, port: int = CONTROL_PORT, retry_s: float = CONNECT_
                 raise
             time.sleep(CONNECT_RETRY_GAP_S)
     with sock:
-        sock.sendall(nav_mode_message(NAVIGATE))
+        sock.sendall(message)
         sock.settimeout(1.0)
         buf, end = b"", time.monotonic() + ACK_WAIT_S
         while time.monotonic() < end:
@@ -91,7 +93,13 @@ def send_navigate(host: str, port: int = CONTROL_PORT, retry_s: float = CONNECT_
             ack = parse_ack(buf)
             if ack:
                 return f"POS replied: {ACK_CODES.get(ack[1], f'code {ack[1]}')}"
-    return "no reply from the POS (normal for this POS; checking its mode instead)"
+    return "no reply from the POS (normal for this POS; checking what it reports instead)"
+
+
+def send_navigate(host: str, port: int = CONTROL_PORT, retry_s: float = CONNECT_RETRY_S,
+                  stop: threading.Event | None = None) -> str:
+    """Send Navigate once (see send_message)."""
+    return send_message(host, port, nav_mode_message(NAVIGATE), retry_s, stop)
 
 
 class NavKeeper:
@@ -134,6 +142,8 @@ class NavKeeper:
             return IDLE
         if not (fresh and s.nav_mode == STANDBY):
             return SWITCHING if self.sending else IDLE        # mode unknown: send nothing
+        if getattr(s, "lever_check", "") == LEVER_MISMATCH:
+            return IDLE                                       # never start navigating with wrong lever arms
         if self.sending or (self.sent_at and now - self.sent_at < CONFIRM_S):
             return SWITCHING
         if self.tries >= MAX_TRIES:

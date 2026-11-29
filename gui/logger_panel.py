@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import (QFormLayout, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
                                QVBoxLayout, QWidget)
 
+from posproc import leverarms
 from posproc.logger import DEFAULT_PORT, DEFAULT_SESSION_NAME, REQUIRED_GROUPS, LiveStatus, PcsLogger
 
 from . import styles
@@ -24,6 +25,8 @@ MARGIN = 8
 SPACING = 6
 BAD_NAME_CHARS = re.compile(r'[\\/:*?"<>|]')     # not allowed in a Windows folder name
 WINDOW_TITLE = "Recording"
+LEVER_NOT_STARTED = "Not started (lever arms not checked)."
+LEVER_WAIT_ERROR = "Still checking the POS lever arms against the ARAN database - try again in a few seconds."
 
 
 class _Bridge(QObject):
@@ -195,9 +198,9 @@ class LoggerPanel(QWidget):
         remember=False (another app chose the folder): don't save it as the manual default."""
         if self.is_running:
             return ""
-        error = self._start_problem()
+        error = self._start_problem() or self._lever_problem(show_errors)
         if error:
-            if show_errors:
+            if show_errors and error != LEVER_NOT_STARTED:
                 QMessageBox.warning(self, WINDOW_TITLE, error)
             return error
         host, name, out = self._host.strip(), self._session_name(), self._out
@@ -212,6 +215,28 @@ class LoggerPanel(QWidget):
         self._thread.start()
         self._set_running(True)
         return ""
+
+    def _lever_problem(self, ask: bool) -> str:
+        """'' if the POS lever arms match the ARAN database (or the check is off / bypassed).
+        Database not readable: ask the user (ask=True) whether to record anyway; Surveyor gets an error."""
+        s = self.health_panel.latest
+        state, detail = s.lever_check, s.lever_detail
+        if state in (leverarms.OK, leverarms.OFF, leverarms.BYPASSED) or not self.settings.check_lever_arms:
+            return ""
+        if state == leverarms.MISMATCH:
+            return ("Not started: the POS lever arms do not match the ARAN database (" + detail + "). Use 'Copy "
+                    "lever arms from the ARAN database' on the Record tab, or fix them in POSView.")
+        if state == leverarms.NO_DATABASE:
+            if not ask:
+                return "Not started: cannot check the POS lever arms. " + detail
+            answer = QMessageBox.question(self, WINDOW_TITLE, "The POS lever arms cannot be checked:\n\n" + detail
+                                          + "\n\nRecord anyway?")
+            if answer == QMessageBox.StandardButton.Yes:
+                self.health_panel.lever_watch.bypass = True
+                self.message.emit("Recording without the lever-arm check (user chose to).")
+                return ""
+            return LEVER_NOT_STARTED
+        return LEVER_WAIT_ERROR
 
     def _start_problem(self) -> str:
         host, name, out = self._host.strip(), self._session_name(), self._out

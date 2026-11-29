@@ -11,6 +11,7 @@ import threading
 import time
 
 from .logger import ALIGN_STATUS, NO_DATA_WARN_S, LiveStatus, _StreamWatcher
+from .leverarms import MISMATCH, NO_DATABASE
 from .poscontrol import FAILED, NAVIGATE, STANDBY, SWITCHING
 
 DISPLAY_PORT = 5600
@@ -33,6 +34,7 @@ LOOKING_FOR_POS_S = 10.0     # grey "looking" before red "no data" when nothing 
 
 class Health:
     GOOD, WARN, BAD, NONE = "good", "warn", "bad", "none"
+LEVER_MISMATCH_TITLE = "POS lever arms do not match the ARAN database"
 
 
 def grade(value: float, good: float, warn: float) -> str:
@@ -99,6 +101,9 @@ def record_status(s: LiveStatus, age_s: float, waited_s: float, recording: bool 
         return Health.BAD, "No data from the POS", "Check the POS is switched on and the network cable is plugged in."
     mode_fresh = s.nav_mode_time and (now or time.time()) - s.nav_mode_time <= STALE_S
     standby = mode_fresh and s.nav_mode == STANDBY
+    if s.lever_check == MISMATCH:
+        return Health.BAD, LEVER_MISMATCH_TITLE, ("The POS and the ARAN database disagree: " + s.lever_detail
+                                                  + ". Use 'Copy lever arms from the ARAN database' on the Record tab.")
     if s.nav_switch == FAILED:
         return Health.BAD, "Could not start POS navigation", ("The POS stays in Standby. Start navigation in "
                                                               "POSView. The app tries again in a few minutes.")
@@ -125,6 +130,8 @@ def record_status(s: LiveStatus, age_s: float, waited_s: float, recording: bool 
     if s.align != 0:
         nav = ALIGN_STATUS.get(s.align, f"status {s.align}")
         return Health.WARN, "Wait - POS is aligning", f"Navigation: {nav}. Wait for Full navigation."
+    if s.lever_check == NO_DATABASE:
+        return Health.WARN, "Lever arms not checked", s.lever_detail
     if not s.gnss_status:
         return Health.WARN, "Waiting for GNSS", "No GNSS status from the POS yet."
     if s.nsv < 5:
@@ -140,10 +147,12 @@ def record_status(s: LiveStatus, age_s: float, waited_s: float, recording: bool 
 class DisplayListener:
     """Background UDP listener. Calls on_status(LiveStatus, age_s) about once a second."""
 
-    def __init__(self, pcs_host: str = "", port: int = DISPLAY_PORT, on_status=None, log=print, keeper=None):
+    def __init__(self, pcs_host: str = "", port: int = DISPLAY_PORT, on_status=None, log=print, keeper=None,
+                 lever_watch=None):
         self.pcs_host, self.port = pcs_host.strip(), port
         self.on_status, self.log = on_status or (lambda s, a: None), log
         self.keeper = keeper          # poscontrol.NavKeeper: switches a POS in Standby to Navigate
+        self.lever_watch = lever_watch   # leverarms.LeverWatch: POS lever arms vs the ARAN database
         self.watch = _StreamWatcher()
         self._stop = threading.Event()
         self.last_rx = 0.0
@@ -181,6 +190,8 @@ class DisplayListener:
                         self.log(f"PCS found at {addr[0]} (display data on UDP {self.port})")
                 if now - last_emit >= 1.0:
                     last_emit = now
+                    if self.lever_watch:              # first: Navigate waits for matching lever arms
+                        self.lever_watch.update(self.watch.status)
                     if self.keeper:
                         self.keeper.update(self.watch.status)
                     self.on_status(self.watch.status, now - self.last_rx if self.last_rx else float("inf"))

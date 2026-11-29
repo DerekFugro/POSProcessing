@@ -21,7 +21,7 @@ from posproc.marks import DEFAULT_MARK_SECONDS, MarkError
 from posproc.poscontrol import NAVIGATE, STANDBY
 
 from . import styles
-from .logger_panel import LoggerPanel
+from .logger_panel import LEVER_WAIT_ERROR, LoggerPanel
 from .process_panel import ProcessPanel
 from .record_panel import RecordPanel, drive_problem
 from .settings_panel import SettingsPanel
@@ -35,6 +35,8 @@ LOCKED_WHILE_PROCESSING = "Locked while processing - wait for it to finish or pr
 CONTROLLER_NAME = "Surveyor"
 LIGHT_NAMES = {Health.GOOD: "green", Health.WARN: "orange", Health.BAD: "red", Health.NONE: "grey"}
 CLOSE_DELAY_MS = 200
+LEVER_WAIT_S = 30.0           # Surveyor start waits this long for the lever-arm check
+LEVER_RETRY_MS = 1000
 
 
 def locked_tabs(recording: bool, processing: bool) -> dict[str, str]:
@@ -160,11 +162,16 @@ class MainWindow(QMainWindow):
                 "warnings": list(live.warnings) if live else [],
                 "marks_active": self.logger_panel.live_marks(),
                 "nav_mode": _nav_mode_name(self.record_panel.display_status),
+                "lever_check": self.record_panel.display_status.lever_check,
+                "lever_detail": self.record_panel.display_status.lever_detail,
                 "nav": nav_row(nav_src)}
 
-    def _start_for_link(self, request: dict | None = None):
+    def _start_for_link(self, request: dict | None = None, waited_s: float = 0.0):
         problem = (drive_problem(self.logger_panel.out_folder)
                    or self.logger_panel.start_logging(show_errors=False, remember=False))
+        if problem == LEVER_WAIT_ERROR and waited_s < LEVER_WAIT_S:   # just opened: check not done yet
+            QTimer.singleShot(LEVER_RETRY_MS, lambda: self._start_for_link(request, waited_s + LEVER_RETRY_MS / 1000))
+            return
         if request is not None:
             self.link.send("reply", request, cmd="start", ok=not problem, error=problem or None,
                            **self._status_fields())

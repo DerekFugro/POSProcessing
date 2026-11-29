@@ -42,6 +42,10 @@ Ignore: POS MV V5 guide (marine), POSPac GNSS-Inertial Tools manual (POSPac only
   ~30 s after close. Acknowledge (Message 0) came back 1 time in 4 - judge by the Message 50 echo
   (about 1 Hz on 5600 and 5603: byte 10 = mode, 1 Standby, 2 Navigate). The app sends only
   Navigate (`posproc/poscontrol.py`).
+- **Lever arms** (2026-11-29): POS Message 20 (IMU @13, GNSS @25, IMU mounting angles deg @61) and
+  Message 22 (DMI @14) match the ARAN database `ARAN59.dbo.PoslvConfiguration` (local SQL Server
+  2017, Windows sign-in; angles in radians there). Writes tested on the truck: 1 mm GNSS Z (Msg 20)
+  and DMI Z (Msg 22) changes taken while navigating and put back; Message 54 save accepted.
 - **Antennas**: Applanix POS LV antennas are Trimble Zephyr 2 (`TRM57970.00` in NGS ngs20.atx);
   the POSView lever arm is to the antenna bottom (ARP). RTKLIB-EX 2.5.1 reads the antenna file
   from `file-rcvantfile` (not `file-rcvantp`).

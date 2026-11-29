@@ -73,6 +73,13 @@ class LiveStatus:
     nav_mode: int = -1            # POS navigation mode from its Message 50 echo: 1 Standby, 2 Navigate
     nav_mode_time: float = 0.0    # time.time() of the last Message 50 echo; 0 = never
     nav_switch: str = ""          # what the app is doing about Standby (posproc.poscontrol states)
+    msg20: bytes = b""            # latest raw Message 20 / 22 from the POS (lever arms) and when
+    msg20_time: float = 0.0
+    msg22: bytes = b""
+    msg22_time: float = 0.0
+    lever_check: str = ""         # posproc.leverarms states: ok, mismatch, no_database, waiting, off
+    lever_detail: str = ""        # plain-language reason / differences
+    lever_diffs: list = field(default_factory=list)
     source_ip: str = ""           # address the data came from (found automatically)
     gnss_status: str = ""
     nsv: int = 0
@@ -136,6 +143,9 @@ class _StreamWatcher:
                 self._group(rid, b, j, bc)
             elif rid == 20:
                 self.status.lever_gnss = lever_arms_from_msg20(b, j).ref_to_gnss1
+                self.status.msg20, self.status.msg20_time = bytes(b[j:end]), time.time()
+            elif rid == 22:
+                self.status.msg22, self.status.msg22_time = bytes(b[j:end]), time.time()
             elif rid == NAV_MODE_MSG and bc >= NAV_MODE_MSG_MIN_BC:
                 self.status.nav_mode, self.status.nav_mode_time = b[j + NAV_MODE_OFFSET], time.time()
             i = end

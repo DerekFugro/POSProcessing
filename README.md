@@ -134,6 +134,16 @@ not start POS navigation" and another try 10 minutes later. Settings > Recording
 into Navigate when it is in Standby" turns it off (do that before putting the POS in Standby on
 purpose in POSView). Tested on ARAN59 2026-11-29.
 
+**Lever arms vs the ARAN database.** The app reads the POS lever arms (Message 20: IMU, GNSS, IMU
+mounting angles; Message 22: DMI) and compares them with `PoslvConfiguration` in the ARAN database
+on this PC's SQL Server (read-only, Windows sign-in, via `sqlcmd`). If they differ (more than
+0.5 mm / 0.0005 deg) the light is red, the POS is not put into Navigate and recording does not start.
+The Record tab then shows **Copy lever arms from the ARAN database to the POS**: after a Yes/No with
+both sets of values it backs up the POS setup (`ProgramData\Fugro Roadware\POSProcessing\pos_setup_backups`), sends only those values, checks, saves them in the POS (Message 54 "save"),
+and checks again. The database is never written. If the database cannot be read: orange light and
+"Record anyway?" (Surveyor gets an error instead). Settings > Recording can turn the check off for
+bench tests.
+
 - The PCS address is found automatically from its display broadcast (default 192.168.0.40 if
   nothing is heard yet). PCS IP, port and session name are set on the **Settings** tab.
 - Logging status (Diagnostics tab) shows data rate, current file and each group's rate; it warns if group

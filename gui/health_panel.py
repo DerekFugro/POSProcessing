@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QFormLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from posproc.display import DISPLAY_PORT, STALE_S, DisplayListener, Health, health_summary, nav_age
+from posproc.leverarms import LeverWatch
 from posproc.poscontrol import NavKeeper
 from posproc.logger import LiveStatus
 
@@ -52,6 +53,9 @@ class HealthPanel(QGroupBox):
         self._bridge = _Bridge()
         self._listener: DisplayListener | None = None
         self._thread: threading.Thread | None = None
+        self.latest = LiveStatus()        # last status shown (display port, about 1 Hz)
+        self.lever_watch = LeverWatch(lambda: self.settings.check_lever_arms,
+                                      lambda: self.settings.aran_sql_server, log=self._bridge.message.emit)
 
     def _create_layouts(self):
         self.form_layout = QFormLayout(self)
@@ -94,7 +98,7 @@ class HealthPanel(QGroupBox):
         host = self.settings.logger_host if self.settings.display_only_from_pcs else ""
         self._listener = DisplayListener(host, self.settings.display_port,
                                          on_status=self._bridge.status.emit, log=self._bridge.message.emit,
-                                         keeper=self._make_keeper())
+                                         keeper=self._make_keeper(), lever_watch=self.lever_watch)
         self._thread = threading.Thread(target=self._listener.run, daemon=True)
         self._thread.start()
         self.listen_button.setText("Stop listening")
@@ -126,7 +130,13 @@ class HealthPanel(QGroupBox):
     def _on_bridge_status(self, s: LiveStatus, age: float):
         self._show(s, age)
 
+    @property
+    def live_status(self) -> LiveStatus:
+        """The listener's own status object (updated in its thread): for reading the newest POS setup."""
+        return self._listener.watch.status if self._listener else self.latest
+
     def _show(self, s: LiveStatus, age: float):
+        self.latest = s
         if s.source_ip and s.source_ip != getattr(self, "_found_ip", ""):
             self._found_ip = s.source_ip
             self.pcs_found.emit(s.source_ip)

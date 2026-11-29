@@ -2,7 +2,8 @@ r"""POS PPK Processor - post-process Applanix POS LV data against NOAA CORS.
 
     app.py                          normal use
     app.py --surveyor --out F:\     started by another app, which controls recording over
-                                    stdin/stdout (docs/Comunication4OtherApps.md)
+                                    stdin/stdout (docs/Comunication4OtherApps.md); the window
+                                    starts minimised
     app.py --cli --pcs ... --out ... [--csv ...] [--rate 10]
                                     processing without the window (same as python -m posproc.cli);
                                     lets the installed POSProcessing.exe process from a script
@@ -43,7 +44,10 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("POS PPK Processor")
     win = MainWindow(surveyor_out=args.out if args.surveyor else None)
-    win.show()
+    if args.surveyor:
+        win.showMinimized()     # Surveyor is in front; the crew can open this from the taskbar
+    else:
+        win.show()
     return app.exec()
 
 

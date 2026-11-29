@@ -12,7 +12,8 @@ still works the same. Everything below was run against the real POS (ARAN, PCS a
 ## The idea in one paragraph
 
 Surveyor starts this app as a **child process** with **stdin/stdout pipes**. The app opens
-its normal window (Record tab, locked, "Controlled by Surveyor") and **starts recording at
+its normal window **minimised** (Record tab, locked, "Controlled by Surveyor"; the crew can open it
+from the taskbar) and **starts recording at
 once** into a new folder `<drive>\SurveyorPOS_YYYYMMDD_HHMMSS\`. The two programs exchange
 **one JSON object per line**. Surveyor sends commands (`status`, `mark`, `stop`, ...); the app
 replies, and also sends a **heartbeat every 60 s**. Before collecting images at a location,
@@ -98,6 +99,8 @@ echo `"id"` if the command had one. Unknown fields should be ignored (more may b
 | `recording_s` | seconds since recording started |
 | `warnings` | list of logging-port warnings (missing groups, no data, zero lever arms) |
 | `marks_active` | marks still recording: `[{"mark", "label", "rows", "file"}]` |
+| `lever_check` | POS lever arms vs the ARAN database: `ok`, `mismatch`, `no_database`, `waiting`, `off`, `bypassed` |
+| `lever_detail` | plain sentence: which values differ, or why the database could not be read |
 | `nav_mode` | POS navigation mode from its own report: `navigate`, `standby`, or `""` (not reported in the last few s) |
 | `nav` | latest POS navigation: `time1_s`, `time_type`, `lat_deg`, `lon_deg`, `height_m`, `roll_deg`, `pitch_deg`, `heading_deg`, `speed_mps`, `align_status`, `rms_n_m`, `rms_e_m`, `rms_d_m` |
 
@@ -110,8 +113,17 @@ Numbers that are not available are `null`.
 | green | `POS ready` - Full navigation, GNSS 5+ satellites, position RMS under 1 m | yes |
 | orange | `Wait - POS is aligning`, `Few satellites`, `Position accuracy low`, `POS lever arms not set`, `Recording, but data is missing`, `Recording, but no data` | no |
 | orange | `Starting POS navigation...` (the POS was in Standby; the app told it to navigate) | no |
-| red | `No data from the POS`, `No navigation from the POS`, `Not recording`, `POS in Standby`, `Could not start POS navigation` | no |
+| orange | `Lever arms not checked` (the ARAN database cannot be read) | no |
+| red | `No data from the POS`, `No navigation from the POS`, `Not recording`, `POS in Standby`, `Could not start POS navigation`, `POS lever arms do not match the ARAN database` | no |
 | grey | `Looking for the POS...` (first 10 s after start) | no |
+
+**Lever arms (2026-11-29):** the POS lever arms (IMU, GNSS, DMI, IMU mounting angles) must match
+the ARAN database (`PoslvConfiguration` on this PC's SQL Server). If they do not, or the database
+cannot be read, `start` fails with an `error` that says why, and the app does not put the POS into
+Navigate. Surveyor shows the error to the crew; they open this app's window (taskbar) and use
+**Copy lever arms from the ARAN database to the POS** on the Record tab, then Surveyor sends `start`
+again. Right after the app opens, `start` waits up to 30 s for the check to finish. If the values
+change during a recording, recording continues but the light goes red (`ok_to_collect` false).
 
 **POS in Standby (2026-11-29):** while the app is open it switches a POS in Standby to Navigate by
 itself (Message 50, the only command it sends to the POS). After that the POS must align: expect

@@ -1,11 +1,13 @@
 """Record tab: the simple screen for field users - one status light, a folder, one big button.
 
 It drives the same logger and display listener as the Diagnostics tab (LoggerPanel), so there
-is only ever one recording and one listener. Listen only: nothing is sent to the POS.
+is only ever one recording and one listener. When the POS lever arms do not match the ARAN
+database, a button copies them database -> POS (after a Yes/No with both sets of values).
 """
 from __future__ import annotations
 
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -13,6 +15,8 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
                                QSplitter, QVBoxLayout, QWidget)
 
+from posproc import leverarms
+from posproc.config import DATA_DIR
 from posproc.display import Health, record_status
 from posproc.logger import DEFAULT_SESSION_NAME, LiveStatus
 
@@ -33,6 +37,9 @@ LIGHT_COLOURS = {Health.GOOD: styles.ACCENT_GREEN, Health.WARN: styles.ACCENT_OR
 START_TEXT = "START RECORDING"
 STOP_TEXT = "STOP RECORDING"
 WINDOW_TITLE = "Record"
+COPY_LEVER_TEXT = "Copy lever arms from the ARAN database to the POS"
+COPYING_TEXT = "Copying lever arms to the POS..."
+POS_BACKUP_DIR = DATA_DIR / "pos_setup_backups"
 
 
 def drive_problem(folder: str) -> str:
@@ -66,8 +73,13 @@ def duration_text(seconds: float) -> str:
     return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60:02d} min"
 
 
+def _xyz(v) -> str:
+    return ", ".join(f"{x:.4f}" for x in v)
+
+
 class RecordPanel(QWidget):
     light_changed = Signal(str, str, str)      # Health grade, title, detail (about once a second)
+    lever_copy_done = Signal(bool, str)        # ok, message (from the copy thread)
 
     def __init__(self, settings, logger_panel: LoggerPanel, parent=None):
         super().__init__(parent)
@@ -95,6 +107,8 @@ class RecordPanel(QWidget):
         self.progress_label = QLabel()
         self.progress_label.setWordWrap(True)
         self.send_button = QPushButton("Send this recording to the Process tab")
+        self.copy_lever_button = QPushButton(COPY_LEVER_TEXT)
+        self._copying = False
         self.controlled_label = QLabel()
         self.controlled_label.setWordWrap(True)
         self.live_map = LiveMapView(Path(self.settings.tile_cache_dir))
@@ -131,6 +145,7 @@ class RecordPanel(QWidget):
         self.left_layout.setContentsMargins(MARGIN, MARGIN, MARGIN, MARGIN)
         self.left_layout.setSpacing(SPACING)
         self.left_layout.addWidget(self.status_row)
+        self.left_layout.addWidget(self.copy_lever_button)
         self.left_layout.addWidget(self.controlled_label)
         self.left_layout.addSpacing(SPACING)
         self.left_layout.addLayout(self.folder_row_layout)
@@ -154,6 +169,8 @@ class RecordPanel(QWidget):
         self.folder_input.editingFinished.connect(self._on_folder_input_editing_finished)
         self.record_button.clicked.connect(self._on_record_button_clicked)
         self.send_button.clicked.connect(self.logger_panel.send_files_to_processing)
+        self.copy_lever_button.clicked.connect(self._on_copy_lever_button_clicked)
+        self.lever_copy_done.connect(self._on_lever_copy_done)
         self.timer.timeout.connect(self._on_timer_timeout)
         self.logger_panel.health_panel.status.connect(self._on_health_panel_status)
         self.logger_panel.health_panel.position.connect(self.live_map.add_point)
@@ -171,6 +188,7 @@ class RecordPanel(QWidget):
         self.folder_preview.setStyleSheet(f"color: {styles.TEXT_SECONDARY};")
         self.progress_label.setStyleSheet("font-size: 12pt;")
         self.send_button.setStyleSheet(styles.RUN_BUTTON)
+        self.copy_lever_button.setStyleSheet(styles.RUN_BUTTON)
         self.controlled_label.setStyleSheet(f"font-size: 12pt; font-weight: bold; color: {styles.ACCENT_BLUE};")
         self.record_button.setMinimumHeight(LIGHT_SIZE + SPACING)
         self.record_button.setStyleSheet(styles.RECORD_BUTTON)
@@ -178,6 +196,7 @@ class RecordPanel(QWidget):
     def _load_initial_state(self):
         self.folder_input.setText(self.logger_panel.out_folder)
         self.send_button.hide()
+        self.copy_lever_button.hide()
         self.controlled_label.hide()
         self.progress_label.setText("Not recording.")
         self._show_running(self._running)
@@ -250,6 +269,47 @@ class RecordPanel(QWidget):
         self._log = None
         self.logger_panel.start_logging()
 
+    def _on_copy_lever_button_clicked(self):
+        health = self.logger_panel.health_panel
+        db = health.lever_watch.db
+        m20, m22 = leverarms.pos_echo(health.live_status)
+        if db is None or not m20:
+            QMessageBox.warning(self, WINDOW_TITLE, "The ARAN database or the POS setup is not available right now.")
+            return
+        pos = leverarms.from_pos(m20, m22)
+        rows = "".join(f"<tr><td>{name}</td><td>{_xyz(getattr(db, key))}</td><td>{_xyz(getattr(pos, key))}</td>"
+                       f"<td>{units}</td></tr>" for key, name, units in leverarms.FIELDS)
+        text = (f"<p>Copy these values <b>from the ARAN database to the POS</b>, then save them in the POS?</p>"
+                f"<table border='1' cellpadding='4'><tr><th></th><th>ARAN database</th><th>POS now</th><th></th></tr>"
+                f"{rows}</table><p>Database: {db.source}</p>"
+                "<p>Only these values are changed. Saving also keeps any other POS setting changed in POSView "
+                "but not yet saved. The POS setup before the copy is kept in the log folder.</p>")
+        box = QMessageBox(QMessageBox.Icon.Question, WINDOW_TITLE, text,
+                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
+        box.setTextFormat(Qt.TextFormat.RichText)
+        if box.exec() != QMessageBox.StandardButton.Yes:
+            return
+        host = self.settings.logger_host.strip() or health.live_status.source_ip
+        self._copying = True
+        self._refresh_light()
+
+        def work():
+            try:
+                leverarms.copy_to_pos(db, lambda: leverarms.pos_echo(health.live_status), host,
+                                      self.settings.control_port, POS_BACKUP_DIR, log=health.message.emit)
+                self.lever_copy_done.emit(True, "The POS now has the ARAN database lever arms, saved and checked.")
+            except (leverarms.LeverError, OSError) as exc:
+                self.lever_copy_done.emit(False, f"Copy failed: {exc}")
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_lever_copy_done(self, ok: bool, message: str):
+        self._copying = False
+        self.logger_panel.health_panel.lever_watch.refresh()
+        self.logger_panel.health_panel.message.emit(message)
+        (QMessageBox.information if ok else QMessageBox.warning)(self, WINDOW_TITLE, message)
+        self._refresh_light()
+
     def _on_logger_panel_running_changed(self, running: bool):
         self._running = running
         if running:
@@ -293,6 +353,9 @@ class RecordPanel(QWidget):
         self.status_title.setText(title)
         self.status_title.setStyleSheet(f"font-size: 22pt; font-weight: bold; color: {colour};")
         self.status_detail.setText(detail)
+        self.copy_lever_button.setVisible(self._copying or s.lever_check == leverarms.MISMATCH)
+        self.copy_lever_button.setEnabled(not self._copying)
+        self.copy_lever_button.setText(COPYING_TEXT if self._copying else COPY_LEVER_TEXT)
 
     def _refresh_folder(self):
         folder = self._folder()
