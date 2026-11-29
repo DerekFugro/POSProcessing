@@ -27,3 +27,6 @@ packaging/build/
 packaging/dist/
 packaging/Output/
 VERSION
+
+# Applanix manuals (copyrighted) - keep in D:\Manuals
+docs/*.pdf
