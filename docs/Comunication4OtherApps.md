@@ -18,11 +18,13 @@ still works the same. Everything below was run against the real POS (ARAN, PCS a
 | **POS lever arms must match the ARAN database** | New status fields `lever_check`, `lever_detail`. Recording **does not start** on a mismatch or when the database cannot be read: Surveyor gets an `error` (at launch) or `ok: false` (to `start`) with a plain reason. Show it to the crew; after they fix it, send `start` again. See "Lever arms" below. |
 | **Log file per recording** | `app_log.txt` in the session folder: every command and reply (not heartbeats), lever-arm result and POS state at the start. Useful when something went wrong. |
 | **Drive unplugged or full** | Recording does not stop: light red `Not recording - cannot write to the drive`, `warnings` says why, `ok_to_collect` false; it carries on by itself when the drive is back. Mark summaries have a new `lost_rows`. |
+| **Lever-arm copy puts the POS in Standby** | While the crew copies lever arms (Record tab button), the light is orange `Changing the POS lever arms...`, then the POS realigns (`Wait - POS is aligning`, needs static then a short drive). Copy is blocked while recording. |
+| **Processing finds the runs by itself** | `Process waiting recordings` (Process tab) or `POSProcessing.exe --cli --pending F:\` processes every unprocessed recording into `<session_folder>\PPK\`; `PPK\ppk_status.json` says `done` / `waiting` / `failed`. See "After post-processing" below. |
 | **Start can take a little longer** | Right after launch the app waits for the lever-arm check (normally 2-3 s, at most 30 s) before recording, so `logging` can come a little later. |
 
-**Which version has this:** the source code on GitHub (`main`, commit d428483 and later). The
-installed exe on ARAN59 (2026.11.29-e037379) has the Standby -> Navigate switch but **not** the
-lever-arm check or the minimised window yet - they come with the next installer.
+**Which version has this:** all of it is in the installed app on ARAN59, **2026.11.29-de3b427**
+(installed 2026-11-29; the `hello` line reports `"version"`). Source: GitHub `main`, commit de3b427
+and later.
 
 ## The idea in one paragraph
 
@@ -90,7 +92,7 @@ echo `"id"` if the command had one. Unknown fields should be ignored (more may b
 
 | type | When | Main fields |
 |---|---|---|
-| `hello` | first line after start | `protocol` (2), `pid`, `out`, `heartbeat_s` (60) |
+| `hello` | first line after start | `protocol` (2), `version` (e.g. `2026.11.29-de3b427`), `pid`, `out`, `heartbeat_s` (60) |
 | `logging` | once, when the first data is written (session folder exists) | status fields |
 | `heartbeat` | every 60 s | status fields |
 | `reply` | answer to a command | `cmd`, `ok`, `error` (if `ok` is false), plus fields per command |
@@ -162,8 +164,10 @@ If the values change during a recording (someone edits POSView), recording conti
 light goes red and `ok_to_collect` is false until they match again.
 
 Tested 2026-11-29 on ARAN59 with the source app: a launch like Surveyor's waited about 3 s for
-the check, then recorded (`lever_check: ok`, green); a 1 mm GNSS change on the POS turned the
-light red with the Copy button shown; the copy put the database values back and saved them.
+the check, then recorded (`lever_check: ok`); a 1 mm GNSS change on the POS turned the light red
+with the Copy button shown; the copy (Standby, change, save, Navigate) put the database values
+back and saved them. With the **installed exe 2026.11.29-de3b427**: launch, `logging` after
+6.5 s with `lever_check: ok`, `quit`, `bye`, exit 0; `app_log.txt` and the daily log written.
 Not yet tested end to end: a Surveyor `start` during a mismatch (covered by unit tests).
 
 **POS in Standby (2026-11-29):** while the app is open it switches a POS in Standby to Navigate by
