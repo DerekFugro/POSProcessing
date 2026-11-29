@@ -82,6 +82,8 @@ class SettingsPanel(QWidget):
         self.armode_combo = QComboBox()
         self.armode_combo.addItems(["fix-and-hold", "continuous", "instantaneous", "off"])
         self.use_float_check = QCheckBox("Use float PPK solutions as well as fixed")
+        self.known_points_input = QLineEdit()
+        self.known_points_input.setPlaceholderText("Optional: CSV name, lat_deg, lon_deg, height_m (WGS84, ellipsoidal)")
         self.noise_spin = QDoubleSpinBox()
         self.noise_spin.setDecimals(3)
         self.noise_spin.setRange(0.001, 1.0)
@@ -135,6 +137,7 @@ class SettingsPanel(QWidget):
         self.processing_layout.addRow("Elevation mask", self.elmask_spin)
         self.processing_layout.addRow("Ambiguity mode", self.armode_combo)
         self.processing_layout.addRow("", self.use_float_check)
+        self.processing_layout.addRow("Known points CSV", self.known_points_input)
         self.processing_layout.addRow("Real-time drift (process noise)", self.noise_spin)
         self.processing_layout.addRow("CSV output suffix", self.csv_suffix_input)
         self.processing_layout.addRow("CSV elevation units", self.csv_units_combo)
@@ -166,7 +169,8 @@ class SettingsPanel(QWidget):
         self.undo_button.clicked.connect(self._on_undo_button_clicked)
         self.name_input.textChanged.connect(self._update_name_hint)
         for w in (self.host_input, self.name_input, self.rt27_ext_input, self.csv_suffix_input,
-                  self.convert_exe_input, self.rtklib_exe_input, self.manual_base_input, self.manual_xyz_input):
+                  self.convert_exe_input, self.rtklib_exe_input, self.manual_base_input, self.manual_xyz_input,
+                  self.known_points_input):
             w.textEdited.connect(self._on_any_changed)
         for w in (self.port_spin, self.stations_spin):
             w.valueChanged.connect(self._on_any_changed)
@@ -213,6 +217,7 @@ class SettingsPanel(QWidget):
         self.elmask_spin.setValue(s.elevation_mask_deg)
         self.armode_combo.setCurrentText(s.ar_mode)
         self.use_float_check.setChecked(s.use_float)
+        self.known_points_input.setText(s.known_points_file)
         self.auto_nav_check.setChecked(s.auto_navigate)
         self.lever_check_box.setChecked(s.check_lever_arms)
         self.noise_spin.setValue(s.process_noise_m_per_sqrt_s)
@@ -289,6 +294,7 @@ class SettingsPanel(QWidget):
         s.elevation_mask_deg = self.elmask_spin.value()
         s.ar_mode = self.armode_combo.currentText()
         s.use_float = self.use_float_check.isChecked()
+        s.known_points_file = self.known_points_input.text().strip()
         s.auto_navigate = self.auto_nav_check.isChecked()
         s.check_lever_arms = self.lever_check_box.isChecked()
         s.process_noise_m_per_sqrt_s = self.noise_spin.value()

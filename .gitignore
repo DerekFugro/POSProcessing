@@ -8,6 +8,8 @@ __pycache__/
 # Per-PC settings and downloaded data
 settings.json
 cache/
+logs/
+pos_setup_backups/
 
 # Test outputs
 test_run/

@@ -145,6 +145,36 @@ left in Standby. Copy is blocked while recording. The database is never written.
 "Record anyway?" (Surveyor gets an error instead). Settings > Recording can turn the check off for
 bench tests.
 
+**Log file.** Everything the app's log panels show (recording, POS messages, lever-arm checks and
+copies, Navigate commands, Surveyor commands in and out, processing) is written with date and
+time to `ProgramData\Fugro Roadware\POSProcessing\logs\POSProcessing_YYYYMMDD.log` (kept 90
+days; *Open log folder* on the Diagnostics tab). While recording, the same lines also go to
+`app_log.txt` in the recording folder, so the record travels with the data.
+
+**Drive unplugged or full while recording.** The app stays connected to the POS, the light goes
+red ("Not recording - cannot write to the drive") and it tries again every second. When the
+drive is back (or space is freed) it carries on in the next `.0nn` file of the same recording and
+logs how many MB were lost (a gap). Mark CSV rows that could not be written are counted
+(`lost_rows` in the mark summary). Unit-tested; not yet tried by pulling a real drive.
+
+**POS clock.** If the POS logs Time 1 as POS time (time since power-on) the light is orange
+("POS clock is not GPS or UTC"): such data cannot be processed. UTC or GPS are both fine.
+
+**Process waiting recordings** (Process tab button, or `POSProcessing.exe --cli --pending F:\`).
+Finds every recording folder made by this app (`<name>_YYYYMMDD_HHMMSS` with `LV_*.000`) under
+the chosen folder, up to 3 levels down, and processes each one that is not done yet into
+`<recording>\PPK\` (report, trajectory; the image CSVs in its `marks.csv` are updated).
+`PPK\ppk_status.json` records `done`, `waiting` (NOAA has not posted that day yet - tried again
+next time) or `failed` (reason; not retried - delete the `PPK` folder to retry). Recordings
+changed in the last 5 minutes are skipped (still recording). The command line can be run from a
+Windows scheduled task each night; the app does not create one.
+
+**Known points** (Settings > Processing > Known points CSV, optional). CSV with columns `name,
+lat_deg, lon_deg, height_m` (WGS84/ITRF2020 decimal degrees, ellipsoidal height in metres). Each
+processed image stop within 30 m of a point is listed in the report: post-processed POS
+reference point (mean over the stop) minus the point. Projected coordinates (state plane, feet)
+must be converted first.
+
 - The PCS address is found automatically from its display broadcast (default 192.168.0.40 if
   nothing is heard yet). PCS IP, port and session name are set on the **Settings** tab.
 - Logging status (Diagnostics tab) shows data rate, current file and each group's rate; it warns if group

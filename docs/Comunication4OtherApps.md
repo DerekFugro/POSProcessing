@@ -16,6 +16,8 @@ still works the same. Everything below was run against the real POS (ARAN, PCS a
 | **Window starts minimised** | Nothing to do. The crew opens it from the taskbar when needed (e.g. to copy lever arms). |
 | **POS in Standby is switched to Navigate by the app** | New status field `nav_mode`; new light messages `POS in Standby`, `Starting POS navigation...`, `Could not start POS navigation`. Just wait for `ok_to_collect`. |
 | **POS lever arms must match the ARAN database** | New status fields `lever_check`, `lever_detail`. Recording **does not start** on a mismatch or when the database cannot be read: Surveyor gets an `error` (at launch) or `ok: false` (to `start`) with a plain reason. Show it to the crew; after they fix it, send `start` again. See "Lever arms" below. |
+| **Log file per recording** | `app_log.txt` in the session folder: every command and reply (not heartbeats), lever-arm result and POS state at the start. Useful when something went wrong. |
+| **Drive unplugged or full** | Recording does not stop: light red `Not recording - cannot write to the drive`, `warnings` says why, `ok_to_collect` false; it carries on by itself when the drive is back. Mark summaries have a new `lost_rows`. |
 | **Start can take a little longer** | Right after launch the app waits for the lever-arm check (normally 2-3 s, at most 30 s) before recording, so `logging` can come a little later. |
 
 **Which version has this:** the source code on GitHub (`main`, commit d428483 and later). The
@@ -127,6 +129,8 @@ Numbers that are not available are `null`.
 | orange | `Wait - POS is aligning`, `Few satellites`, `Position accuracy low`, `POS lever arms not set`, `Recording, but data is missing`, `Recording, but no data` | no |
 | orange | `Starting POS navigation...` (the POS was in Standby; the app told it to navigate) | no |
 | orange | `Lever arms not checked` (the ARAN database cannot be read), `Changing the POS lever arms...` (a lever-arm copy is running) | no |
+| orange | `POS clock is not GPS or UTC` (Time 1 set to POS time in POSView - data cannot be processed) | no |
+| red | `Not recording - cannot write to the drive` (unplugged / full; recording carries on when it is back) | no |
 | red | `No data from the POS`, `No navigation from the POS`, `Not recording`, `POS in Standby`, `Could not start POS navigation`, `POS lever arms do not match the ARAN database` | no |
 | grey | `Looking for the POS...` (first 10 s after start) | no |
 
@@ -228,6 +232,7 @@ So Surveyor can rate a position without reading the CSV:
 | Field | Meaning |
 |---|---|
 | `rows` | readings in the CSV |
+| `lost_rows` | readings that could not be written (drive unplugged / full); normally 0 |
 | `complete` | true = ran its full `seconds`; false = cut short by stop/quit/recording ending |
 | `green_whole_time` | true if the light was green for every reading (false if there were no readings) |
 | `worst_light` | worst light seen: `red` > `grey` > `orange` > `green` |
@@ -344,7 +349,12 @@ run is one recording (45-60 min); post-processing needs that length to fix relia
 ## After post-processing: the mark CSVs are updated (2026-11-16)
 
 Processing the session (next day, once NOAA has posted the base data) also updates every mark
-CSV listed in `<session_folder>\marks.csv`:
+CSV listed in `<session_folder>\marks.csv`. The easy way: **Process waiting recordings** on the
+Process tab, or `POSProcessing.exe --cli --pending F:\` (2026-11-29) - it finds every recording
+under F:\ not processed yet, puts the results in `<session_folder>\PPK\`, and writes
+`<session_folder>\PPK\ppk_status.json` with `"state"`: `done`, `waiting` (NOAA not posted yet;
+tried again next time) or `failed` (with `"message"`). Surveyor can read that file to know whether
+a run's CSVs hold post-processed values yet.
 
 - The original is renamed `<name>.csv.old` (kept once; re-processing reads from it again).
 - A new `<name>.csv` is written **in the same format** (same columns, same rows, same times).

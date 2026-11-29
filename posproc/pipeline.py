@@ -56,6 +56,8 @@ class RunResult:
     report_html: Path | None = None
     frame: str = FRAME_NOTE
     marks: list[marklog.MarkUpdate] = field(default_factory=list)   # Surveyor image CSVs updated
+    known_points: list[dict] = field(default_factory=list)          # marks vs surveyed points
+    known_points_note: str = ""
 
 
 class Pipeline:
@@ -89,10 +91,29 @@ class Pipeline:
                 result.marks = marklog.update_marks(mark_dirs, good, self.log)
             else:
                 self.log("Mark CSVs not updated: no session was post-processed.")
+        if result.marks and self.s.known_points_file:
+            self._known_points(result)
         from .report import write_report
         result.report_html = write_report(result, out_dir / "PPK_Report.html")
         self.log(f"Report: {result.report_html}")
         return result
+
+    def _known_points(self, result: RunResult):
+        from . import knownpts
+        try:
+            points = knownpts.load(Path(self.s.known_points_file))
+        except knownpts.KnownPointsError as exc:
+            result.known_points_note = str(exc)
+            self.log("Known points: " + str(exc))
+            return
+        result.known_points = knownpts.compare(result.marks, points)
+        result.known_points_note = (f"{len(points)} known point(s) in {Path(self.s.known_points_file).name}; "
+                                    f"{len(result.known_points)} image stop(s) within "
+                                    f"{knownpts.MAX_DISTANCE_M:g} m of one.")
+        self.log("Known points: " + result.known_points_note)
+        for k in result.known_points:
+            self.log(f"  {k['mark']} vs {k['point']}: N {k['north']:+.3f} E {k['east']:+.3f} "
+                     f"Up {k['up']:+.3f} m (horizontal {k['horizontal']:.3f} m, {k['quality']})")
 
     # ------------------------------------------------------------------
     def _run_session(self, name, files, out_dir, rate_hz, i, n) -> SessionResult:

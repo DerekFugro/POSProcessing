@@ -45,6 +45,9 @@ database (copying them database -> POS on request) over the control port TCP 560
 | `posproc/leverarms.py` | POS lever arms vs ARAN database (`PoslvConfiguration`, sqlcmd); copy DB -> POS in Standby + Message 54 save, then Navigate |
 | `packaging/` | Installer: `build.ps1` (PyInstaller + Inno Setup -> `packaging\Output\POSProcessing_Setup_<ver>.exe`), `POSProcessing.spec`, `POSProcessing.iss`. Installed: `ACSApps\POSProcessing`; data: `ProgramData\Fugro Roadware\POSProcessing` (`posproc/config.py`) |
 | `posproc/stdio.py` | stdin/stdout for the windowless exe (`--surveyor`, `--cli`) |
+| `posproc/applog.py` | Log file: `<data>\logs\POSProcessing_YYYYMMDD.log` (90 days) + `app_log.txt` in each recording |
+| `posproc/pending.py` | Process every unprocessed recording under a folder (`--cli --pending F:\`), results in `<recording>\PPK` |
+| `posproc/knownpts.py` | Optional known-points CSV (lat/lon/ellipsoidal h): image stops vs surveyed points in the report |
 | `posproc/marklog.py` | After processing: mark CSVs get post-processed positions (original -> `.csv.old`) + per-mark report |
 | `posproc/control.py`, `posproc/marks.py` | Line protocol and mark CSVs for apps that control recording (Surveyor) - see `docs/Comunication4OtherApps.md` |
 | `posproc/cli.py` | `python -m posproc.cli --pcs ... --csv ... --out ...` |

@@ -13,6 +13,7 @@ import threading
 
 from PySide6.QtCore import QObject, Signal
 
+from posproc import applog
 from posproc.control import CommandError, message, parse_command
 from posproc.stdio import std_streams
 
@@ -42,6 +43,8 @@ class SurveyorLink(QObject):
         if self._out is None:
             return
         line = message(msg_type, request, **fields)
+        if msg_type != "heartbeat":
+            applog.write("surveyor out", line)
         with self._lock:
             try:
                 self._out.write(line + "\n")
@@ -54,6 +57,7 @@ class SurveyorLink(QObject):
             for line in self._in:
                 if not line.strip():
                     continue
+                applog.write("surveyor in", line.strip())
                 try:
                     self.command.emit(parse_command(line))
                 except CommandError as exc:

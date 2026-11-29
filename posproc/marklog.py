@@ -46,6 +46,7 @@ class MarkUpdate:
     shift_neu: tuple = (float("nan"),) * 3      # mean post-processed minus real-time (m)
     accuracy: dict = field(default_factory=dict)   # session realistic 95% accuracy
     stations: str = ""
+    mean_llh: tuple | None = None     # mean post-processed lat, lon, ellipsoidal height of the stop
     warnings: list = field(default_factory=list)
 
     @property
@@ -127,12 +128,13 @@ def _update_one(label: str, path: Path, sessions) -> MarkUpdate:
     acc = sr.cross_check.accuracy if sr.cross_check else {}
     floor = (acc["horizontal"] / H95_TO_SIGMA, acc["horizontal"] / H95_TO_SIGMA,
              acc["vertical"] / V95_TO_SIGMA) if acc else (0.0, 0.0, 0.0)
-    dn, de, du = [], [], []
+    dn, de, du, new_llh = [], [], [], []
     for r, k, ok in zip(rows, i, hit):
         if not ok:
             continue
         rt = [float(r[c]) for c in POSITION_COLUMNS]
         new = (f.lat[k], f.lon[k], f.h[k])
+        new_llh.append(new)
         dn.append(np.radians(new[0] - rt[0]) * 6378137.0)
         de.append(np.radians(new[1] - rt[1]) * 6378137.0 * np.cos(np.radians(rt[0])))
         du.append(new[2] - rt[2])
@@ -149,6 +151,7 @@ def _update_one(label: str, path: Path, sessions) -> MarkUpdate:
     mu.start = gps_to_datetime(pcs.gps_week, float(np.nanmin(t)))
     if mu.updated:
         mu.shift_neu = (float(np.mean(dn)), float(np.mean(de)), float(np.mean(du)))
+        mu.mean_llh = tuple(float(v) for v in np.mean(np.array(new_llh, float), axis=0))
     mu.fixed_pct = _fixed_pct(sr, np.nanmin(t), np.nanmax(t))
     mu.quality = "fixed" if mu.fixed_pct >= FIXED_GOOD_PCT else "float"
     if mu.updated < mu.rows:

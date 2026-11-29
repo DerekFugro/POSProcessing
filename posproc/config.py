@@ -77,6 +77,7 @@ class Settings:
     display_only_from_pcs: bool = False      # True: ignore display data not from logger_host
     # POS control (TCP 5601): the only command ever sent is Message 50 "Navigate"
     auto_navigate: bool = True               # put a POS that reports Standby into Navigate
+    known_points_file: str = ""              # optional CSV name, lat_deg, lon_deg, height_m (posproc/knownpts.py)
     check_lever_arms: bool = True            # POS lever arms must match the ARAN database (SQL Server)
     aran_sql_server: str = "localhost"
     control_port: int = 5601

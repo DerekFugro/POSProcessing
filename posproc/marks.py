@@ -102,12 +102,14 @@ class _Mark:
     start_t: float | None = None
     wall_start: float = 0.0
     rows: int = 0
+    lost_rows: int = 0            # rows that could not be written (drive unplugged / full)
     done: bool = False
     stats: _Stats = field(default_factory=_Stats)
 
     def info(self, complete: bool) -> dict:
         return {"mark": self.number, "label": self.label, "file": str(self.path), "seconds": self.seconds,
-                "rows": self.rows, "complete": complete, **self.stats.summary(self.rows)}
+                "rows": self.rows, "lost_rows": self.lost_rows, "complete": complete,
+                **self.stats.summary(self.rows)}
 
 
 class MarkRecorder:
@@ -166,7 +168,11 @@ class MarkRecorder:
                 if elapsed > m.seconds:
                     m.done = True
                     continue
-                m.writer.writerow([_fmt(row[c]) for c in NAV_COLUMNS] + [light, message])
+                try:
+                    m.writer.writerow([_fmt(row[c]) for c in NAV_COLUMNS] + [light, message])
+                except OSError:                    # drive unplugged / full: count it, keep recording
+                    m.lost_rows += 1
+                    continue
                 m.rows += 1
                 m.stats.add(row, light, message)
             finished = self._collect_done()
@@ -186,7 +192,7 @@ class MarkRecorder:
     def _collect_done(self) -> list[dict]:
         done = [m for m in self._active if m.done]
         for m in done:
-            m.fh.close()
+            _close(m)
             self._active.remove(m)
         return [m.info(complete=True) for m in done]
 
@@ -199,7 +205,7 @@ class MarkRecorder:
         with self._lock:
             closed = []
             for m in self._active:
-                m.fh.close()
+                _close(m)
                 closed.append(m.info(complete=False))
             self._active.clear()
         return closed
@@ -219,6 +225,14 @@ class MarkRecorder:
             values = {"mark": number, "label": label, "file": str(mark_file), "start_time1_s": snap.get("time1_s"),
                       **{k: snap.get(k) for k in SUMMARY_COLUMNS if k not in ("mark", "label", "file", "start_time1_s")}}
             w.writerow([_fmt(values[c]) for c in SUMMARY_COLUMNS])
+
+
+def _close(m) -> None:
+    """Close a mark CSV; on a drive that has gone, closing fails too (its rows are counted lost)."""
+    try:
+        m.fh.close()
+    except OSError:
+        pass
 
 
 def _fmt(v) -> str:

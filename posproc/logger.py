@@ -77,6 +77,8 @@ class LiveStatus:
     msg20_time: float = 0.0
     msg22: bytes = b""
     msg22_time: float = 0.0
+    write_error: str = ""         # recording: cannot write to the drive (unplugged / full); '' = writing
+    lost_bytes: int = 0           # POS data that could not be written while write_error was set
     lever_check: str = ""         # posproc.leverarms states: ok, mismatch, no_database, waiting, off
     lever_detail: str = ""        # plain-language reason / differences
     lever_diffs: list = field(default_factory=list)
@@ -198,6 +200,7 @@ class PcsLogger:
         self._seq = 0
         self._base = ""
         self._folder: Path | None = None
+        self._lost_since = 0.0
         self.watch = _StreamWatcher()
         self.marks = MarkRecorder()
         self.closed_marks: list[dict] = []
@@ -238,8 +241,8 @@ class PcsLogger:
                         if data == b"":
                             raise ConnectionError("PCS closed the connection")
                         if data:
-                            self._write(data)
-                            self.watch.feed(data)
+                            self._write(data)               # never raises: a drive problem must not
+                            self.watch.feed(data)           # drop the POS connection
                             s.bytes_total += len(data)
                             last_data = now
                         s.since_data_s = now - last_data
@@ -248,6 +251,8 @@ class PcsLogger:
                             bytes_at_tick, last_tick = s.bytes_total, now
                             s.group_rates = self.watch.rates(now)
                             s.warnings = self._warnings(now - start_wall, s)
+                            if s.write_error:
+                                self._try_resume()
                             self.marks.tick()
                             self._emit()
                 except (OSError, ConnectionError) as exc:
@@ -289,19 +294,59 @@ class PcsLogger:
         self.log(f"Writing {path}")
 
     def _write(self, data: bytes):
-        if self._fh is None or self._fh.tell() >= self.file_size:
+        """Write to the current file. If the drive is unplugged or full, keep the POS connection,
+        count the lost data and try again every second (_try_resume)."""
+        s = self.watch.status
+        if s.write_error:
+            s.lost_bytes += len(data)
+            return
+        try:
+            if self._fh is None or self._fh.tell() >= self.file_size:
+                self._open_next()
+            self._fh.write(data)
+        except OSError as exc:
+            s.write_error = f"Cannot write to {self._folder or self.out_root}: {exc}"
+            s.lost_bytes += len(data)
+            self._lost_since = time.time()
+            self._drop_file()
+            self.log(f"ERROR: {s.write_error}. Still connected to the POS; trying again every second.")
+
+    def _try_resume(self):
+        """Drive back (or space freed): carry on in the next file of the same recording."""
+        s = self.watch.status
+        try:
+            if self._folder is not None:
+                self._folder.mkdir(parents=True, exist_ok=True)
             self._open_next()
-        self._fh.write(data)
+        except OSError:
+            self._drop_file()
+            return
+        gap = time.time() - self._lost_since
+        self.log(f"Writing again after {gap:.0f} s: {s.lost_bytes / 1e6:.1f} MB of POS data could not be "
+                 f"written (a gap in the recording).")
+        s.write_error = ""
+
+    def _drop_file(self):
+        """Forget a file handle on a drive that has gone (closing it may fail too)."""
+        if self._fh:
+            try:
+                self._fh.close()
+            except OSError:
+                pass
+            self._fh = None
 
     def _close_file(self):
         if self._fh:
-            self._fh.flush()
-            self._fh.close()
+            try:
+                self._fh.flush()
+                self._fh.close()
+            except OSError as exc:
+                self.log(f"ERROR closing {self.watch.status.current_file}: {exc}")
             self._fh = None
 
     # ---------- status ----------
     def _warnings(self, elapsed: float, s: LiveStatus) -> list[str]:
-        w = []
+        w = [s.write_error] if s.write_error else []      # first: nothing is being saved
         if s.since_data_s > NO_DATA_WARN_S:
             w.append(f"No data for {s.since_data_s:.0f} s - is the PCS navigating and logging port groups set?")
         if s.lever_gnss is not None and all(v == 0.0 for v in s.lever_gnss):

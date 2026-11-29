@@ -43,12 +43,18 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("POS PPK Processor")
+    from posproc import applog
+    from posproc.config import DATA_DIR, app_version
+    applog.init(DATA_DIR / "logs")
+    applog.write("app", f"Started {app_version()}" + (f" by Surveyor, --out {args.out}" if args.surveyor else ""))
     win = MainWindow(surveyor_out=args.out if args.surveyor else None)
     if args.surveyor:
         win.showMinimized()     # Surveyor is in front; the crew can open this from the taskbar
     else:
         win.show()
-    return app.exec()
+    code = app.exec()
+    applog.write("app", f"Closed (exit code {code})")
+    return code
 
 
 if __name__ == "__main__":

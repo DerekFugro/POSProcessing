@@ -7,15 +7,16 @@ nothing is sent to the POS.
 """
 from __future__ import annotations
 
+import os
 import re
 import threading
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import (QFormLayout, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
-                               QVBoxLayout, QWidget)
+                               QPushButton, QVBoxLayout, QWidget)
 
-from posproc import leverarms
+from posproc import applog, leverarms
 from posproc.logger import DEFAULT_PORT, DEFAULT_SESSION_NAME, REQUIRED_GROUPS, LiveStatus, PcsLogger
 
 from . import styles
@@ -54,6 +55,7 @@ class LoggerPanel(QWidget):
         self._load_initial_state()
 
     def _create_widgets(self):
+        self._session_logged = ""      # session folder the app log is copying into
         self.health_panel = HealthPanel(self.settings)
         self.connection_group = QGroupBox("Recording connection - PCS Ethernet logging port (change on the Settings tab)")
         self.host_value = QLabel()
@@ -74,6 +76,7 @@ class LoggerPanel(QWidget):
         self.warning_label.setWordWrap(True)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
+        self.open_log_button = QPushButton("Open log folder")
 
         self._bridge = _Bridge()
         self._logger: PcsLogger | None = None
@@ -107,6 +110,7 @@ class LoggerPanel(QWidget):
         self.right_layout.setSpacing(SPACING)
         self.right_layout.addWidget(self.status_group)
         self.right_layout.addWidget(self.log_view, 1)
+        self.right_layout.addWidget(self.open_log_button)
         self.main_layout = QHBoxLayout(self)
         self.main_layout.setContentsMargins(MARGIN, MARGIN, MARGIN, MARGIN)
         self.main_layout.setSpacing(MARGIN)
@@ -116,9 +120,12 @@ class LoggerPanel(QWidget):
     def _connect_signals(self):
         self._bridge.status.connect(self._on_bridge_status)
         self._bridge.message.connect(self.log_view.appendPlainText)
+        self._bridge.message.connect(lambda m: applog.write("record", m))
         self._bridge.finished.connect(self._on_bridge_finished)
+        self.open_log_button.clicked.connect(self._on_open_log_button_clicked)
         self._bridge.mark_done.connect(self.mark_done.emit)
         self.health_panel.message.connect(self.log_view.appendPlainText)
+        self.health_panel.message.connect(lambda m: applog.write("pos", m))
         self.health_panel.pcs_found.connect(self._on_health_panel_pcs_found)
 
     def _apply_styles(self):
@@ -190,7 +197,7 @@ class LoggerPanel(QWidget):
             return
         self._host = ip
         self._update_connection()
-        self.log_view.appendPlainText(f"PCS address set to {ip} (found automatically).")
+        self._note(f"PCS address set to {ip} (found automatically).")
 
     def start_logging(self, show_errors: bool = True, remember: bool = True) -> str:
         """Start recording to the current folder. Returns '' if started (or already running),
@@ -299,13 +306,37 @@ class LoggerPanel(QWidget):
     def _on_bridge_finished(self):
         self._last_files = list(self._logger.watch.status.files) if self._logger else []
         self._set_running(False)
-        self.log_view.appendPlainText(f"Stopped. {len(self._last_files)} file(s) written.")
+        self._note(f"Stopped. {len(self._last_files)} file(s) written.")
+        log = applog.get()
+        if log:
+            log.end_session()
+        self._session_logged = ""
+
+    def _on_open_log_button_clicked(self):
+        log = applog.get()
+        if log is None:
+            return
+        log.folder.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(log.folder))           # Windows Explorer
+
+    def _note(self, text: str):
+        """A line for the log panel and the log file."""
+        self.log_view.appendPlainText(text)
+        applog.write("record", text)
 
     def send_files_to_processing(self):
         if self._last_files:
             self.files_ready.emit(list(self._last_files))
 
     def _on_bridge_status(self, s: LiveStatus):
+        log = applog.get()
+        if log and s.session_folder and s.session_folder != self._session_logged:
+            self._session_logged = s.session_folder         # the folder exists once data is written
+            log.start_session(s.session_folder)
+            p = self.health_panel.latest
+            applog.write("record", f"Recording into {s.session_folder}. POS: {p.source_ip or self._host}; "
+                                   f"lever arms: {p.lever_check or '-'} ({p.lever_detail or '-'}); "
+                                   f"navigation mode: {p.nav_mode}; alignment: {p.align}")
         self._show(s)
         self.logging_status.emit(s)
 

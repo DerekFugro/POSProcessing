@@ -160,6 +160,17 @@ def write_report(result, path: Path) -> Path:
                        f"<td>{_fmt(n)} / {_fmt(ea)} / {_fmt(u)}</td><td style='text-align:left'>{note}</td></tr>")
         out.append("</table><p class='note'>Each updated CSV has its original kept as .csv.old and its own "
                    "report (_PPK_report.html) next to it. Roll, pitch and heading stay real-time.</p>")
+    if result.known_points_note:
+        out.append(f"<h2>Known points</h2><p class='note'>{e(result.known_points_note)} Difference = "
+                   "post-processed POS reference point (mean over the stop) minus the known point.</p>")
+        if result.known_points:
+            out.append("<table><tr><th>Mark</th><th>Known point</th><th>North (m)</th><th>East (m)</th>"
+                       "<th>Up (m)</th><th>Horizontal (m)</th><th>Stop quality</th></tr>")
+            for k in result.known_points:
+                out.append(f"<tr><td>{e(k['mark'])}</td><td>{e(k['point'])}</td><td>{_fmt(k['north'])}</td>"
+                           f"<td>{_fmt(k['east'])}</td><td>{_fmt(k['up'])}</td><td>{_fmt(k['horizontal'])}</td>"
+                           f"<td>{e(k['quality'])}</td></tr>")
+            out.append("</table>")
     out.append("</body></html>")
     path.write_text("\n".join(out), encoding="utf-8")
     return path

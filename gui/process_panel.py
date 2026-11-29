@@ -9,16 +9,20 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QGroupBox, QHBoxLayout, Q
                                QListWidget, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
+from posproc import applog
 from posproc.pcs import group_sessions
+from posproc.pending import DONE, SKIPPED
+from posproc.pending import summary as pending_summary
 
 from . import styles
 from .map_view import HAS_WEBENGINE, MapView
-from .worker import PipelineWorker
+from .worker import PendingWorker, PipelineWorker
 
 if HAS_WEBENGINE:
     from PySide6.QtWebEngineWidgets import QWebEngineView
 
 WINDOW_TITLE = "Process"
+DEFAULT_PENDING_ROOT = "F:\\"
 LEFT_PANEL_WIDTH = 430
 MARGIN = 8
 SPACING = 6
@@ -73,6 +77,9 @@ class ProcessPanel(QWidget):
             self.rate_combo.addItem(text)
 
         self.run_button = QPushButton("Run")
+        self.pending_button = QPushButton("Process waiting recordings...")
+        self.pending_button.setToolTip("Find every recording under a folder (e.g. F:\\) that has not been "
+                                       "processed and process it. Results go to <recording>\\PPK.")
         self.cancel_button = QPushButton("Cancel")
         self.open_folder_button = QPushButton("Open output folder")
         self.progress_bar = QProgressBar()
@@ -127,6 +134,7 @@ class ProcessPanel(QWidget):
         self.left_layout.addWidget(self.csv_group, 2)
         self.left_layout.addWidget(self.output_group)
         self.left_layout.addLayout(self.run_row_layout)
+        self.left_layout.addWidget(self.pending_button)
         self.left_layout.addWidget(self.progress_bar)
         self.left_layout.addWidget(self.status_label)
         self.left_layout.addWidget(self.open_folder_button)
@@ -143,6 +151,7 @@ class ProcessPanel(QWidget):
 
     # --- Signals & Slots ---
     def _connect_signals(self):
+        self.pending_button.clicked.connect(self._on_pending_button_clicked)
         self.pcs_add_files_button.clicked.connect(self._on_pcs_add_files_button_clicked)
         self.pcs_add_folder_button.clicked.connect(self._on_pcs_add_folder_button_clicked)
         self.pcs_remove_button.clicked.connect(self._on_pcs_remove_button_clicked)
@@ -285,6 +294,45 @@ class ProcessPanel(QWidget):
         self._thread.start()
         self.results_tabs.setCurrentWidget(self.log_view)
 
+    def _on_pending_button_clicked(self):
+        start = self.settings.logger_out or DEFAULT_PENDING_ROOT
+        root = QFileDialog.getExistingDirectory(self, "Process the waiting recordings under", start)
+        if not root:
+            return
+        missing = [p for p in (self.settings.convert_to_rinex_exe, self.settings.rnx2rtkp_exe) if not Path(p).exists()]
+        if missing:
+            QMessageBox.warning(self, WINDOW_TITLE, "These programs were not found:\n\n" + "\n".join(missing)
+                                + "\n\nSet their paths in Settings.")
+            return
+        self.log_view.clear()
+        self.progress_bar.setValue(0)
+        self._thread = QThread(self)
+        self._worker = PendingWorker(self.settings, Path(root))
+        self._worker.moveToThread(self._thread)
+        self._thread.started.connect(self._worker.run)
+        self._worker.log.connect(self._on_worker_log)
+        self._worker.progress.connect(self._on_worker_progress)
+        self._worker.finished.connect(self._on_pending_finished)
+        self._worker.failed.connect(self._on_worker_failed)
+        self._worker.finished.connect(self._thread.quit)
+        self._worker.failed.connect(self._thread.quit)
+        self._set_running(True)
+        self._thread.start()
+        self.results_tabs.setCurrentWidget(self.log_view)
+
+    def _on_pending_finished(self, results):
+        self._set_running(False)
+        self.progress_bar.setValue(PROGRESS_STEPS)
+        text = pending_summary(results)
+        self.status_label.setText(text)
+        lines = [f"{r.folder.name}: {r.state} - {r.message}" for r in results if r.state != SKIPPED]
+        self.log_view.appendPlainText("\n" + text + ("\n" + "\n".join(lines) if lines else ""))
+        applog.write("process", text)
+        done = [r for r in results if r.state == DONE and r.report]
+        if done and HAS_WEBENGINE:
+            self.report_view.load(QUrl.fromLocalFile(str(done[-1].report)))
+        QMessageBox.information(self, WINDOW_TITLE, text + ("\n\n" + "\n".join(lines) if lines else ""))
+
     def _on_cancel_button_clicked(self):
         if self._worker:
             self._worker.cancel()
@@ -292,6 +340,7 @@ class ProcessPanel(QWidget):
 
     def _set_running(self, running: bool):
         self.run_button.setEnabled(not running)
+        self.pending_button.setEnabled(not running)
         self.cancel_button.setEnabled(running)
         for b in (self.pcs_add_files_button, self.pcs_add_folder_button, self.pcs_remove_button,
                   self.pcs_clear_button, self.csv_add_files_button, self.csv_add_folder_button,
@@ -301,6 +350,7 @@ class ProcessPanel(QWidget):
 
     def _on_worker_log(self, text: str):
         self.log_view.appendPlainText(text)
+        applog.write("process", text)
 
     def _on_worker_progress(self, frac: float, msg: str):
         self.progress_bar.setValue(int(max(0.0, min(1.0, frac)) * PROGRESS_STEPS))

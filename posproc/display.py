@@ -34,6 +34,7 @@ LOOKING_FOR_POS_S = 10.0     # grey "looking" before red "no data" when nothing 
 
 class Health:
     GOOD, WARN, BAD, NONE = "good", "warn", "bad", "none"
+POS_TIME = 0                  # Group 1 time-types low nibble: 0 POS, 1 GPS, 2 UTC
 LEVER_MISMATCH_TITLE = "POS lever arms do not match the ARAN database"
 
 
@@ -93,6 +94,9 @@ def record_status(s: LiveStatus, age_s: float, waited_s: float, recording: bool 
 
     s, age_s: latest display-port status and its age. waited_s: time since listening began.
     recording, log: whether the logger is running and its status (TCP 5603)."""
+    if recording and log is not None and log.write_error:
+        return Health.BAD, "Not recording - cannot write to the drive", (
+            "Plug the drive back in or free some space; recording carries on by itself. " + log.write_error)
     if recording and log is not None and not log.connected and log.error:
         return Health.BAD, "Not recording", "Cannot reach the POS logging port. Check the network cable. Retrying..."
     if age_s > STALE_S:
@@ -130,6 +134,10 @@ def record_status(s: LiveStatus, age_s: float, waited_s: float, recording: bool 
         if log.since_data_s > NO_DATA_WARN_S:
             return Health.WARN, "Recording, but no data", f"Nothing received for {log.since_data_s:.0f} s."
         return Health.WARN, "Recording, but data is missing", "Some data needed for processing is missing - see Diagnostics."
+    if s.time_type == POS_TIME:
+        return Health.WARN, "POS clock is not GPS or UTC", ("The POS logs Time 1 as POS time (time since "
+                                                             "power-on), which cannot be processed. Set Time 1 "
+                                                             "to UTC or GPS in POSView.")
     if s.align != 0:
         nav = ALIGN_STATUS.get(s.align, f"status {s.align}")
         return Health.WARN, "Wait - POS is aligning", f"Navigation: {nav}. Wait for Full navigation."
