@@ -12,7 +12,7 @@ import time
 
 from .logger import ALIGN_STATUS, NO_DATA_WARN_S, LiveStatus, _StreamWatcher
 from .leverarms import MISMATCH, NO_DATABASE
-from .poscontrol import FAILED, NAVIGATE, STANDBY, SWITCHING
+from .poscontrol import FAILED, NAVIGATE, PAUSED, STANDBY, SWITCHING
 
 DISPLAY_PORT = 5600
 RECV_SIZE = 65536
@@ -101,6 +101,9 @@ def record_status(s: LiveStatus, age_s: float, waited_s: float, recording: bool 
         return Health.BAD, "No data from the POS", "Check the POS is switched on and the network cable is plugged in."
     mode_fresh = s.nav_mode_time and (now or time.time()) - s.nav_mode_time <= STALE_S
     standby = mode_fresh and s.nav_mode == STANDBY
+    if s.nav_switch == PAUSED:
+        return Health.WARN, "Changing the POS lever arms...", ("The POS is in Standby while the lever arms are "
+                                                               "copied and saved. It goes back to Navigate after.")
     if s.lever_check == MISMATCH:
         return Health.BAD, LEVER_MISMATCH_TITLE, ("The POS and the ARAN database disagree: " + s.lever_detail
                                                   + ". Use 'Copy lever arms from the ARAN database' on the Record tab.")

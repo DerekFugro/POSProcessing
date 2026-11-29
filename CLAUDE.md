@@ -41,8 +41,8 @@ database (copying them database -> POS on request) over the control port TCP 560
 | `posproc/report.py` | HTML report |
 | `posproc/logger.py` | TCP 5603 logger + live stream parser (`_StreamWatcher`) |
 | `posproc/display.py` | UDP 5600 display listener + health grading |
-| `posproc/poscontrol.py` | Control port 5601: Message 50 Navigate when the POS reports Standby (never Standby) |
-| `posproc/leverarms.py` | POS lever arms vs ARAN database (`PoslvConfiguration`, sqlcmd); copy DB -> POS + Message 54 save |
+| `posproc/poscontrol.py` | Control port 5601: Message 50 Navigate when the POS reports Standby (paused during a lever-arm copy) |
+| `posproc/leverarms.py` | POS lever arms vs ARAN database (`PoslvConfiguration`, sqlcmd); copy DB -> POS in Standby + Message 54 save, then Navigate |
 | `packaging/` | Installer: `build.ps1` (PyInstaller + Inno Setup -> `packaging\Output\POSProcessing_Setup_<ver>.exe`), `POSProcessing.spec`, `POSProcessing.iss`. Installed: `ACSApps\POSProcessing`; data: `ProgramData\Fugro Roadware\POSProcessing` (`posproc/config.py`) |
 | `posproc/stdio.py` | stdin/stdout for the windowless exe (`--surveyor`, `--cli`) |
 | `posproc/marklog.py` | After processing: mark CSVs get post-processed positions (original -> `.csv.old`) + per-mark report |

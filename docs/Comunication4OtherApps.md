@@ -126,7 +126,7 @@ Numbers that are not available are `null`.
 | green | `POS ready` - Full navigation, GNSS 5+ satellites, position RMS under 1 m | yes |
 | orange | `Wait - POS is aligning`, `Few satellites`, `Position accuracy low`, `POS lever arms not set`, `Recording, but data is missing`, `Recording, but no data` | no |
 | orange | `Starting POS navigation...` (the POS was in Standby; the app told it to navigate) | no |
-| orange | `Lever arms not checked` (the ARAN database cannot be read) | no |
+| orange | `Lever arms not checked` (the ARAN database cannot be read), `Changing the POS lever arms...` (a lever-arm copy is running) | no |
 | red | `No data from the POS`, `No navigation from the POS`, `Not recording`, `POS in Standby`, `Could not start POS navigation`, `POS lever arms do not match the ARAN database` | no |
 | grey | `Looking for the POS...` (first 10 s after start) | no |
 
@@ -134,8 +134,10 @@ Numbers that are not available are `null`.
 the ARAN database (`PoslvConfiguration` on this PC's SQL Server) to 0.5 mm / 0.0005 deg. If they
 do not, or the database cannot be read, recording does not start and the app does not put the
 POS into Navigate. Surveyor shows the error to the crew; they open this app's window (taskbar)
-and use **Copy lever arms from the ARAN database to the POS** on the Record tab (it copies,
-checks, saves in the POS, checks again; about a minute), then Surveyor sends `start` again.
+and use **Copy lever arms from the ARAN database to the POS** on the Record tab (it puts the POS
+in Standby, copies, checks, saves in the POS, checks again and puts it back into Navigate; about
+a minute, then the POS aligns again - expect `Changing the POS lever arms...`, then `Wait - POS is
+aligning`), then Surveyor sends `start` again. The Copy button is blocked while recording.
 
 | `lever_check` | Meaning | Recording starts? |
 |---|---|---|
@@ -161,7 +163,7 @@ light red with the Copy button shown; the copy put the database values back and 
 Not yet tested end to end: a Surveyor `start` during a mismatch (covered by unit tests).
 
 **POS in Standby (2026-11-29):** while the app is open it switches a POS in Standby to Navigate by
-itself (Message 50, the only command it sends to the POS). After that the POS must align: expect
+itself (Message 50 Navigate - the only command it sends on its own). After that the POS must align: expect
 `Starting POS navigation...`, then `Wait - POS is aligning` (static, then driving helps), then
 `POS ready`. Surveyor does not need to do anything; just wait for `ok_to_collect`.
 

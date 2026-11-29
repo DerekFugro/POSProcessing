@@ -40,8 +40,9 @@ Ignore: POS MV V5 guide (marine), POSPac GNSS-Inertial Tools manual (POSPac only
   Control 5601 (2026-11-29): Message 50 Navigate/Standby switched the ARAN59 POS (V5 LV, V6 AV ICD
   format, checksum = 16-bit sum of the whole message is 0). One client at a time, freed up to
   ~30 s after close. Acknowledge (Message 0) came back 1 time in 4 - judge by the Message 50 echo
-  (about 1 Hz on 5600 and 5603: byte 10 = mode, 1 Standby, 2 Navigate). The app sends only
-  Navigate (`posproc/poscontrol.py`).
+  (about 1 Hz on 5600 and 5603: byte 10 = mode, 1 Standby, 2 Navigate). On its own the app sends only
+  Navigate (`posproc/poscontrol.py`); a confirmed lever-arm copy also sends Standby, Messages
+  20/22, save and Navigate (`posproc/leverarms.py`).
 - **Lever arms** (2026-11-29): POS Message 20 (IMU @13, GNSS @25, IMU mounting angles deg @61) and
   Message 22 (DMI @14) match the ARAN database `ARAN59.dbo.PoslvConfiguration` (local SQL Server
   2017, Windows sign-in; angles in radians there). Writes tested on the truck: 1 mm GNSS Z (Msg 20)

@@ -128,7 +128,7 @@ only listens on the logging port.
 
 **POS in Standby -> Navigate (TCP 5601 control port).** While the app is open, if the POS reports
 Standby (its Message 50 echo, once a second) the app sends Message 50 "Navigate" - the only
-command it ever sends (never Standby, never setup changes). It counts as done when the POS
+command it sends on its own (it never puts the POS in Standby by itself). It counts as done when the POS
 reports Navigate and navigation data arrives; one more try after 60 s, then a red light "Could
 not start POS navigation" and another try 10 minutes later. Settings > Recording > "Put the POS
 into Navigate when it is in Standby" turns it off (do that before putting the POS in Standby on
@@ -139,8 +139,9 @@ mounting angles; Message 22: DMI) and compares them with `PoslvConfiguration` in
 on this PC's SQL Server (read-only, Windows sign-in, via `sqlcmd`). If they differ (more than
 0.5 mm / 0.0005 deg) the light is red, the POS is not put into Navigate and recording does not start.
 The Record tab then shows **Copy lever arms from the ARAN database to the POS**: after a Yes/No with
-both sets of values it backs up the POS setup (`ProgramData\Fugro Roadware\POSProcessing\pos_setup_backups`), sends only those values, checks, saves them in the POS (Message 54 "save"),
-and checks again. The database is never written. If the database cannot be read: orange light and
+both sets of values it backs up the POS setup (`ProgramData\Fugro Roadware\POSProcessing\pos_setup_backups`), puts the POS in **Standby**, sends only those values, checks, saves them in the POS (Message 54 "save"),
+checks again and puts it back into Navigate (it then aligns again). If a step fails the POS is
+left in Standby. Copy is blocked while recording. The database is never written. If the database cannot be read: orange light and
 "Record anyway?" (Surveyor gets an error instead). Settings > Recording can turn the check off for
 bench tests.
 

@@ -39,6 +39,8 @@ STOP_TEXT = "STOP RECORDING"
 WINDOW_TITLE = "Record"
 COPY_LEVER_TEXT = "Copy lever arms from the ARAN database to the POS"
 COPYING_TEXT = "Copying lever arms to the POS..."
+COPY_WHILE_RECORDING_TEXT = "Stop recording first to copy the lever arms to the POS"
+MODE_FRESH_S = 5.0
 POS_BACKUP_DIR = DATA_DIR / "pos_setup_backups"
 
 
@@ -270,6 +272,9 @@ class RecordPanel(QWidget):
         self.logger_panel.start_logging()
 
     def _on_copy_lever_button_clicked(self):
+        if self._running:                  # Standby in the middle of a recording would cut navigation
+            QMessageBox.warning(self, WINDOW_TITLE, COPY_WHILE_RECORDING_TEXT + ".")
+            return
         health = self.logger_panel.health_panel
         db = health.lever_watch.db
         m20, m22 = leverarms.pos_echo(health.live_status)
@@ -282,8 +287,10 @@ class RecordPanel(QWidget):
         text = (f"<p>Copy these values <b>from the ARAN database to the POS</b>, then save them in the POS?</p>"
                 f"<table border='1' cellpadding='4'><tr><th></th><th>ARAN database</th><th>POS now</th><th></th></tr>"
                 f"{rows}</table><p>Database: {db.source}</p>"
-                "<p>Only these values are changed. Saving also keeps any other POS setting changed in POSView "
-                "but not yet saved. The POS setup before the copy is kept in the log folder.</p>")
+                "<p>The POS is put in <b>Standby</b> for the change, then back to Navigate; it then needs "
+                "to align again (stay parked, then drive). Only these values are changed. Saving also keeps "
+                "any other POS setting changed in POSView but not yet saved. The POS setup before the copy is "
+                "kept in the log folder.</p>")
         box = QMessageBox(QMessageBox.Icon.Question, WINDOW_TITLE, text,
                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
         box.setTextFormat(Qt.TextFormat.RichText)
@@ -293,13 +300,24 @@ class RecordPanel(QWidget):
         self._copying = True
         self._refresh_light()
 
+        def mode():
+            s = health.live_status
+            return s.nav_mode if s.nav_mode_time and time.time() - s.nav_mode_time <= MODE_FRESH_S else None
+
         def work():
+            if health.keeper:
+                health.keeper.paused = True          # it would put the POS straight back into Navigate
             try:
                 leverarms.copy_to_pos(db, lambda: leverarms.pos_echo(health.live_status), host,
-                                      self.settings.control_port, POS_BACKUP_DIR, log=health.message.emit)
-                self.lever_copy_done.emit(True, "The POS now has the ARAN database lever arms, saved and checked.")
+                                      self.settings.control_port, POS_BACKUP_DIR, log=health.message.emit,
+                                      get_mode=mode)
+                self.lever_copy_done.emit(True, "The POS now has the ARAN database lever arms, saved and checked. "
+                                                "It is navigating again and needs to align (stay parked, then drive).")
             except (leverarms.LeverError, OSError) as exc:
                 self.lever_copy_done.emit(False, f"Copy failed: {exc}")
+            finally:
+                if health.keeper:
+                    health.keeper.paused = False
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -354,8 +372,9 @@ class RecordPanel(QWidget):
         self.status_title.setStyleSheet(f"font-size: 22pt; font-weight: bold; color: {colour};")
         self.status_detail.setText(detail)
         self.copy_lever_button.setVisible(self._copying or s.lever_check == leverarms.MISMATCH)
-        self.copy_lever_button.setEnabled(not self._copying)
-        self.copy_lever_button.setText(COPYING_TEXT if self._copying else COPY_LEVER_TEXT)
+        self.copy_lever_button.setEnabled(not self._copying and not self._running)
+        self.copy_lever_button.setText(COPYING_TEXT if self._copying else
+                                       COPY_WHILE_RECORDING_TEXT if self._running else COPY_LEVER_TEXT)
 
     def _refresh_folder(self):
         folder = self._folder()

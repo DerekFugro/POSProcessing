@@ -54,6 +54,7 @@ class HealthPanel(QGroupBox):
         self._listener: DisplayListener | None = None
         self._thread: threading.Thread | None = None
         self.latest = LiveStatus()        # last status shown (display port, about 1 Hz)
+        self.keeper: NavKeeper | None = None
         self.lever_watch = LeverWatch(lambda: self.settings.check_lever_arms,
                                       lambda: self.settings.aran_sql_server, log=self._bridge.message.emit)
 
@@ -110,8 +111,9 @@ class HealthPanel(QGroupBox):
         def host() -> str:
             s = self._listener.watch.status if self._listener else None
             return self.settings.logger_host.strip() or (s.source_ip if s else "")
-        return NavKeeper(host, lambda: self.settings.auto_navigate, self.settings.control_port,
-                         log=self._bridge.message.emit)
+        self.keeper = NavKeeper(host, lambda: self.settings.auto_navigate, self.settings.control_port,
+                                log=self._bridge.message.emit)
+        return self.keeper
 
     def stop(self):
         if self._listener:

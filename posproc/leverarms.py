@@ -10,10 +10,11 @@ the database values: Message 20 ref->IMU at 13, ref->primary GNSS at 25, IMU mou
 (degrees) at 61; Message 22 ref->DMI at 14. All 3 x float32, vehicle frame X fwd / Y right / Z
 down. The database stores the angles in radians.
 
-Copying (tested 2026-11-29: the POS accepted changes while navigating and kept full navigation):
-the POS's own current Message 20 / 22 is resent with only these fields changed, checked by
-reading the POS back, then saved with Message 54 "save parameters" (value 1 only - other values
-restore old or factory settings and are never sent), then checked again.
+Copying (Derek, 2026-11-29: change POS settings in Standby, not while navigating): put the POS in
+Standby, resend its own current Message 20 / 22 with only these fields changed, check by reading
+the POS back, save with Message 54 "save parameters" (value 1 only - other values restore old or
+factory settings and are never sent), check again, then back to Navigate if it was navigating.
+If anything fails the POS is left in Standby (never navigate with wrong lever arms).
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .poscontrol import checksum_ok, send_message
+from .poscontrol import NAVIGATE, STANDBY, checksum_ok, nav_mode_message, send_message
 
 MSG_GENERAL, MSG_AIDING = 20, 22
 IMU_OFFSET, GNSS_OFFSET, ANGLES_OFFSET = 13, 25, 61
@@ -41,6 +42,7 @@ SQL_LOGIN_TIMEOUT_S = 5
 CONFIG_TABLE = "PoslvConfiguration"
 CHECK_WAIT_S = 30.0           # time for the POS to report new values after a change / save
 CHECK_POLL_S = 1.0
+MODE_WAIT_S = 30.0            # time for the POS to report Standby / Navigate after the command
 SQLCMD_GLOBS = [r"C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\*\Tools\Binn\SQLCMD.EXE",
                 r"C:\Program Files\Microsoft SQL Server\*\Tools\Binn\SQLCMD.EXE"]
 FIELDS = [("imu", "Ref -> IMU lever arm", "m"), ("gnss", "Ref -> GNSS lever arm", "m"),
@@ -177,26 +179,55 @@ def save_message() -> bytes:
 
 
 def copy_to_pos(db: Setup, get_echo, host: str, port: int, backup_dir: Path, log=print,
-                sender=send_message, wait_s: float = CHECK_WAIT_S, sleep=time.sleep) -> None:
-    """Copy, check, save, check again. get_echo() -> (msg20, msg22) as the POS reports them now
-    (None if not seen recently). Raises LeverError with a plain reason if anything fails."""
+                sender=send_message, wait_s: float = CHECK_WAIT_S, sleep=time.sleep,
+                get_mode=lambda: None, mode_wait_s: float = MODE_WAIT_S) -> None:
+    """Standby, copy, check, save, check again, back to Navigate (if it was navigating).
+    get_echo() -> (msg20, msg22) as the POS reports them now (None if not seen recently);
+    get_mode() -> the POS navigation mode it reports now (1 Standby, 2 Navigate, None unknown).
+    Raises LeverError with a plain reason if anything fails (the POS is then left in Standby)."""
     m20, m22 = get_echo()
     if not (m20 and m22):
         raise LeverError("The POS is not reporting its setup (Messages 20 and 22). Is it on and connected?")
+    was = get_mode()
+    if was not in (STANDBY, NAVIGATE):
+        raise LeverError("The POS is not reporting its navigation mode. Is it on and connected?")
     backup_dir.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
     for mid, rec in ((MSG_GENERAL, m20), (MSG_AIDING, m22)):
         (backup_dir / f"pos_msg{mid}_{stamp}.bin").write_bytes(rec)
     log(f"POS setup before the copy saved in {backup_dir} ({stamp}). Was: {describe_setup(from_pos(m20, m22))}")
-    new20, new22 = patched(db, m20, m22)
-    for mid, msg in ((MSG_GENERAL, new20), (MSG_AIDING, new22)):
-        log(f"Sending Message {mid} to {host}:{port}: " + sender(host, port, msg))
-    _wait_match(db, get_echo, wait_s, sleep, "after sending the database values")
-    log("Check 1: the POS reports the database values.")
-    log(f"Saving in the POS (Message 54 save): " + sender(host, port, save_message()))
-    sleep(CHECK_POLL_S * 3)
-    _wait_match(db, get_echo, wait_s, sleep, "after saving")
-    log("Check 2 after saving: the POS still reports the database values. Copy done.")
+    if was == NAVIGATE:
+        log("Putting the POS in Standby for the change: " + sender(host, port, nav_mode_message(STANDBY)))
+        _wait_mode(get_mode, STANDBY, mode_wait_s, sleep)
+    log("The POS is in Standby.")
+    try:
+        new20, new22 = patched(db, m20, m22)
+        for mid, msg in ((MSG_GENERAL, new20), (MSG_AIDING, new22)):
+            log(f"Sending Message {mid} to {host}:{port}: " + sender(host, port, msg))
+        _wait_match(db, get_echo, wait_s, sleep, "after sending the database values")
+        log("Check 1: the POS reports the database values.")
+        log("Saving in the POS (Message 54 save): " + sender(host, port, save_message()))
+        sleep(CHECK_POLL_S * 3)
+        _wait_match(db, get_echo, wait_s, sleep, "after saving")
+        log("Check 2 after saving: the POS still reports the database values.")
+    except LeverError as exc:
+        raise LeverError(f"{exc} The POS is left in Standby.") from exc
+    if was == NAVIGATE:
+        log("Back to Navigate: " + sender(host, port, nav_mode_message(NAVIGATE)))
+        _wait_mode(get_mode, NAVIGATE, mode_wait_s, sleep)
+        log("The POS is navigating again. It now aligns again (stay parked, then drive).")
+    log("Copy done.")
+
+
+def _wait_mode(get_mode, mode: int, wait_s: float, sleep) -> None:
+    end = time.monotonic() + wait_s
+    while get_mode() != mode:
+        if time.monotonic() >= end:
+            name = "Standby" if mode == STANDBY else "Navigate"
+            raise LeverError(f"The POS did not go to {name} within {wait_s:.0f} s."
+                             + (" Nothing was changed." if mode == STANDBY else
+                                " The lever arms were copied and saved; start navigation in POSView."))
+        sleep(CHECK_POLL_S)
 
 
 def _wait_match(db: Setup, get_echo, wait_s: float, sleep, when: str) -> None:

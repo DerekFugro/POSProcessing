@@ -28,7 +28,7 @@ UNSAVED_TEXT = "Changes not saved yet."
 LEVER_CHECK_HINT = ("The POS must have the same lever arms as the ARAN database (SQL Server on this PC) "
                     "before it is put into Navigate or recording starts. Untick only for bench tests without "
                     "an ARAN database.")
-AUTO_NAV_HINT = ("While this app is open, a POS in Standby is switched to Navigate (the only command the app sends). To put the POS in Standby on purpose in POSView, untick this first or close the app.")
+AUTO_NAV_HINT = ("While this app is open, a POS in Standby is switched to Navigate (the app never puts it in Standby by itself). To put the POS in Standby on purpose in POSView, untick this first or close the app.")
 
 
 class SettingsPanel(QWidget):

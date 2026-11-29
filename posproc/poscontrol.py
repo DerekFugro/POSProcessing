@@ -1,7 +1,8 @@
 """Keep the POS navigating: if it reports Standby, send it Message 50 "Navigate".
 
-This is the only command the app ever sends to the POS (control port TCP 5601). It never sends
-Standby or setup changes. Format from the Applanix V6 ICD (PUBS-ICD-003259, Table 79), checked
+The keeper only ever sends Navigate. The only other messages the app sends to the POS (control
+port TCP 5601) come from leverarms.copy_to_pos, after a person confirms a lever-arm copy:
+Standby, Messages 20 / 22, save, Navigate; the keeper is paused while that runs. Format from the Applanix V6 ICD (PUBS-ICD-003259, Table 79), checked
 2026-11-29 against the POS's own Message 50 echo (byte for byte) and on the ARAN59 POS: Navigate
 and Standby both switched, seen in the echo and in Group 1 starting/stopping.
 
@@ -41,6 +42,7 @@ LEVER_MISMATCH = "mismatch"   # leverarms.MISMATCH (not imported: leverarms impo
 
 # what the keeper is doing, for the status light
 IDLE, SWITCHING, FAILED = "", "switching", "failed"
+PAUSED = "paused"             # a lever-arm copy is running: the POS is in Standby on purpose
 
 
 def checksum_ok(message: bytes) -> bool:
@@ -116,6 +118,7 @@ class NavKeeper:
         self.failed_at = 0.0
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
+        self.paused = False           # set while a lever-arm copy has the POS in Standby on purpose
 
     def stop(self):
         self._stop.set()
@@ -131,6 +134,9 @@ class NavKeeper:
         return state
 
     def _step(self, s, now: float) -> str:
+        if self.paused:
+            self.tries, self.sent_at, self.failed_at = 0, 0.0, 0.0
+            return PAUSED
         fresh = s.nav_mode_time and now - s.nav_mode_time <= MODE_STALE_S
         if not self.enabled_fn():
             self.tries, self.sent_at, self.failed_at = 0, 0.0, 0.0
