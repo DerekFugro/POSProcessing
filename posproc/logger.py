@@ -41,6 +41,11 @@ GNSS_STATUS = {-1: "unknown", 0: "no data", 1: "C/A 2D", 2: "C/A 3D", 3: "DGPS 2
                10: "OmniSTAR XP", 11: "OmniSTAR VBS", 13: "OmniSTAR G2", 14: "Trimble RTX"}
 
 
+NAV_MODE_MSG = 50            # Message 50 echo: navigation mode byte at record offset 10
+NAV_MODE_MSG_MIN_BC = 8
+NAV_MODE_OFFSET = 10
+
+
 @dataclass
 class LiveStatus:
     connected: bool = False
@@ -65,6 +70,9 @@ class LiveStatus:
     rms_neu: tuple[float, float, float] = (float("nan"),) * 3
     rms_rph: tuple[float, float, float] = (float("nan"),) * 3     # roll, pitch, heading deg
     align: int = -1
+    nav_mode: int = -1            # POS navigation mode from its Message 50 echo: 1 Standby, 2 Navigate
+    nav_mode_time: float = 0.0    # time.time() of the last Message 50 echo; 0 = never
+    nav_switch: str = ""          # what the app is doing about Standby (posproc.poscontrol states)
     source_ip: str = ""           # address the data came from (found automatically)
     gnss_status: str = ""
     nsv: int = 0
@@ -128,6 +136,8 @@ class _StreamWatcher:
                 self._group(rid, b, j, bc)
             elif rid == 20:
                 self.status.lever_gnss = lever_arms_from_msg20(b, j).ref_to_gnss1
+            elif rid == NAV_MODE_MSG and bc >= NAV_MODE_MSG_MIN_BC:
+                self.status.nav_mode, self.status.nav_mode_time = b[j + NAV_MODE_OFFSET], time.time()
             i = end
 
     def _group(self, gid, b, j, bc):

@@ -8,15 +8,17 @@ heartbeat goes out every minute and status / start / mark / stop / quit commands
 from __future__ import annotations
 
 import os
+import time
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMainWindow, QMessageBox, QTabWidget
 
 from posproc.config import Settings, app_version
 from posproc.control import HEARTBEAT_S, PROTOCOL_VERSION
-from posproc.display import Health
+from posproc.display import STALE_S, Health
 from posproc.logger import LiveStatus, nav_row
 from posproc.marks import DEFAULT_MARK_SECONDS, MarkError
+from posproc.poscontrol import NAVIGATE, STANDBY
 
 from . import styles
 from .logger_panel import LoggerPanel
@@ -43,6 +45,13 @@ def locked_tabs(recording: bool, processing: bool) -> dict[str, str]:
     if processing:
         locked.update({RECORD: LOCKED_WHILE_PROCESSING, SETTINGS: LOCKED_WHILE_PROCESSING})
     return locked
+
+
+def _nav_mode_name(s) -> str:
+    """POS navigation mode for Surveyor: "navigate", "standby" or "" (not reported recently)."""
+    if not s.nav_mode_time or time.time() - s.nav_mode_time > STALE_S:
+        return ""
+    return {STANDBY: "standby", NAVIGATE: "navigate"}.get(s.nav_mode, "")
 
 
 class MainWindow(QMainWindow):
@@ -150,6 +159,7 @@ class MainWindow(QMainWindow):
                 "recording_s": round(self.record_panel.recording_seconds),
                 "warnings": list(live.warnings) if live else [],
                 "marks_active": self.logger_panel.live_marks(),
+                "nav_mode": _nav_mode_name(self.record_panel.display_status),
                 "nav": nav_row(nav_src)}
 
     def _start_for_link(self, request: dict | None = None):

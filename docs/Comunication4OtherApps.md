@@ -98,6 +98,7 @@ echo `"id"` if the command had one. Unknown fields should be ignored (more may b
 | `recording_s` | seconds since recording started |
 | `warnings` | list of logging-port warnings (missing groups, no data, zero lever arms) |
 | `marks_active` | marks still recording: `[{"mark", "label", "rows", "file"}]` |
+| `nav_mode` | POS navigation mode from its own report: `navigate`, `standby`, or `""` (not reported in the last few s) |
 | `nav` | latest POS navigation: `time1_s`, `time_type`, `lat_deg`, `lon_deg`, `height_m`, `roll_deg`, `pitch_deg`, `heading_deg`, `speed_mps`, `align_status`, `rms_n_m`, `rms_e_m`, `rms_d_m` |
 
 Numbers that are not available are `null`.
@@ -108,8 +109,14 @@ Numbers that are not available are `null`.
 |---|---|---|
 | green | `POS ready` - Full navigation, GNSS 5+ satellites, position RMS under 1 m | yes |
 | orange | `Wait - POS is aligning`, `Few satellites`, `Position accuracy low`, `POS lever arms not set`, `Recording, but data is missing`, `Recording, but no data` | no |
-| red | `No data from the POS`, `No navigation from the POS`, `Not recording` | no |
+| orange | `Starting POS navigation...` (the POS was in Standby; the app told it to navigate) | no |
+| red | `No data from the POS`, `No navigation from the POS`, `Not recording`, `POS in Standby`, `Could not start POS navigation` | no |
 | grey | `Looking for the POS...` (first 10 s after start) | no |
+
+**POS in Standby (2026-11-29):** while the app is open it switches a POS in Standby to Navigate by
+itself (Message 50, the only command it sends to the POS). After that the POS must align: expect
+`Starting POS navigation...`, then `Wait - POS is aligning` (static, then driving helps), then
+`POS ready`. Surveyor does not need to do anything; just wait for `ok_to_collect`.
 
 If the POS goes orange or red during the run, the app **keeps recording** and reports it in
 the next heartbeat / reply. Surveyor decides what to do (wait, or skip the location).

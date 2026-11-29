@@ -36,8 +36,12 @@ Ignore: POS MV V5 guide (marine), POSPac GNSS-Inertial Tools manual (POSPac only
 - **Convert to RINEX** 4.0.1.x converts the extracted `.rt27` stream correctly (tested), but
   needs the Trimble Office Configuration Utility installed first.
 - **Ports** (from the V6 ICD): display UDP 5600, control 5601, real-time data 5602/5606,
-  logging 5603. Confirmed on the ARAN59 V5 truck 2026-11-15: 5600 and 5603 (listen only; this
-  app sends nothing to the PCS).
+  logging 5603. Confirmed on the ARAN59 V5 truck 2026-11-15: 5600 and 5603 (listen only).
+  Control 5601 (2026-11-29): Message 50 Navigate/Standby switched the ARAN59 POS (V5 LV, V6 AV ICD
+  format, checksum = 16-bit sum of the whole message is 0). One client at a time, freed up to
+  ~30 s after close. Acknowledge (Message 0) came back 1 time in 4 - judge by the Message 50 echo
+  (about 1 Hz on 5600 and 5603: byte 10 = mode, 1 Standby, 2 Navigate). The app sends only
+  Navigate (`posproc/poscontrol.py`).
 - **Antennas**: Applanix POS LV antennas are Trimble Zephyr 2 (`TRM57970.00` in NGS ngs20.atx);
   the POSView lever arm is to the antenna bottom (ARP). RTKLIB-EX 2.5.1 reads the antenna file
   from `file-rcvantfile` (not `file-rcvantp`).

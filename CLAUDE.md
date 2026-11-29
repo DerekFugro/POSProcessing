@@ -9,7 +9,7 @@ behaviour.
 A Windows PySide6 app (plus CLI) that post-processes Applanix **POS LV** real-time logs
 (`LV_1_YYYYMMDDHHMM.000, .001 ...`) against **NOAA CORS** base data, for ARAN truck camera
 extrinsic calibrations. It also listens live to the PCS (health on UDP 5600, logging on
-TCP 5603). Owner: Derek Pescod (hardware / field). Repo: github.com/DerekFugro/POSProcessing.
+TCP 5603) and switches a POS in Standby to Navigate (TCP 5601, the only command it sends). Owner: Derek Pescod (hardware / field). Repo: github.com/DerekFugro/POSProcessing.
 
 ## Working rules (from Derek)
 
@@ -40,6 +40,7 @@ TCP 5603). Owner: Derek Pescod (hardware / field). Repo: github.com/DerekFugro/P
 | `posproc/report.py` | HTML report |
 | `posproc/logger.py` | TCP 5603 logger + live stream parser (`_StreamWatcher`) |
 | `posproc/display.py` | UDP 5600 display listener + health grading |
+| `posproc/poscontrol.py` | Sends Message 50 Navigate (TCP 5601) when the POS reports Standby; never anything else |
 | `packaging/` | Installer: `build.ps1` (PyInstaller + Inno Setup -> `packaging\Output\POSProcessing_Setup_<ver>.exe`), `POSProcessing.spec`, `POSProcessing.iss`. Installed: `ACSApps\POSProcessing`; data: `ProgramData\Fugro Roadware\POSProcessing` (`posproc/config.py`) |
 | `posproc/stdio.py` | stdin/stdout for the windowless exe (`--surveyor`, `--cli`) |
 | `posproc/marklog.py` | After processing: mark CSVs get post-processed positions (original -> `.csv.old`) + per-mark report |

@@ -25,6 +25,7 @@ BAD_NAME_CHARS = re.compile(r'[\\/:*?"<>|]')     # not allowed in a Windows fold
 WINDOW_TITLE = "Settings"
 SAVED_TEXT = "Saved."
 UNSAVED_TEXT = "Changes not saved yet."
+AUTO_NAV_HINT = ("While this app is open, a POS in Standby is switched to Navigate (the only command the app sends). To put the POS in Standby on purpose in POSView, untick this first or close the app.")
 
 
 class SettingsPanel(QWidget):
@@ -52,6 +53,9 @@ class SettingsPanel(QWidget):
         self.name_input.setPlaceholderText(DEFAULT_SESSION_NAME)
         self.name_hint = QLabel()
         self.name_hint.setWordWrap(True)
+        self.auto_nav_check = QCheckBox("Put the POS into Navigate when it is in Standby")
+        self.auto_nav_hint = QLabel(AUTO_NAV_HINT)
+        self.auto_nav_hint.setWordWrap(True)
 
         self.processing_group = QGroupBox("Processing")
         self.convert_exe_input = QLineEdit()
@@ -101,6 +105,8 @@ class SettingsPanel(QWidget):
         self.recording_layout.addRow("Logging port", self.port_spin)
         self.recording_layout.addRow("Session name", self.name_input)
         self.recording_layout.addRow("", self.name_hint)
+        self.recording_layout.addRow("", self.auto_nav_check)
+        self.recording_layout.addRow("", self.auto_nav_hint)
 
         self.convert_layout = QHBoxLayout(self.convert_row)
         self.convert_layout.setContentsMargins(0, 0, 0, 0)
@@ -161,6 +167,7 @@ class SettingsPanel(QWidget):
         for w in (self.rinex_version_combo, self.armode_combo, self.csv_units_combo):
             w.currentIndexChanged.connect(self._on_any_changed)
         self.use_float_check.toggled.connect(self._on_any_changed)
+        self.auto_nav_check.toggled.connect(self._on_any_changed)
 
     def _apply_styles(self):
         self.scroll_area.setWidgetResizable(True)
@@ -168,6 +175,7 @@ class SettingsPanel(QWidget):
         self.content.setMaximumWidth(CONTENT_WIDTH)
         self.save_button.setStyleSheet(styles.RUN_BUTTON)
         self.name_hint.setStyleSheet(f"color: {styles.TEXT_SECONDARY};")
+        self.auto_nav_hint.setStyleSheet(f"color: {styles.TEXT_SECONDARY};")
         self.state_label.setStyleSheet(f"color: {styles.TEXT_SECONDARY};")
         self.state_label.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
 
@@ -180,7 +188,7 @@ class SettingsPanel(QWidget):
         s = self.settings
         widgets = (self.port_spin, self.stations_spin, self.max_baseline_spin, self.elmask_spin, self.noise_spin,
                    self.csv_tol_spin, self.rinex_version_combo, self.armode_combo, self.csv_units_combo,
-                   self.use_float_check)
+                   self.use_float_check, self.auto_nav_check)
         for w in widgets:
             w.blockSignals(True)
         self.host_input.setText(s.logger_host)
@@ -195,6 +203,7 @@ class SettingsPanel(QWidget):
         self.elmask_spin.setValue(s.elevation_mask_deg)
         self.armode_combo.setCurrentText(s.ar_mode)
         self.use_float_check.setChecked(s.use_float)
+        self.auto_nav_check.setChecked(s.auto_navigate)
         self.noise_spin.setValue(s.process_noise_m_per_sqrt_s)
         self.csv_suffix_input.setText(s.csv_suffix)
         self.csv_units_combo.setCurrentText(s.csv_elev_units)
@@ -269,6 +278,7 @@ class SettingsPanel(QWidget):
         s.elevation_mask_deg = self.elmask_spin.value()
         s.ar_mode = self.armode_combo.currentText()
         s.use_float = self.use_float_check.isChecked()
+        s.auto_navigate = self.auto_nav_check.isChecked()
         s.process_noise_m_per_sqrt_s = self.noise_spin.value()
         s.csv_suffix = self.csv_suffix_input.text().strip() or "_PPK"
         s.csv_elev_units = self.csv_units_combo.currentText()

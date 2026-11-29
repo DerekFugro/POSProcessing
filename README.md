@@ -124,7 +124,15 @@ position-RMS health, with a heading tick. *Follow truck* keeps it centred; *Clea
 **Recording (TCP 5603 Ethernet logging port).** Each START makes a new folder
 `<Save to>\<session name>_YYYYMMDD_HHMMSS\` (default name `SurveyorPOS`) and writes
 `LV_1_YYYYMMDDHHMM.000, .001 ...` (8 MB parts) into it - the same format as PCS USB logging. It
-only listens; nothing is sent to the POS.
+only listens on the logging port.
+
+**POS in Standby -> Navigate (TCP 5601 control port).** While the app is open, if the POS reports
+Standby (its Message 50 echo, once a second) the app sends Message 50 "Navigate" - the only
+command it ever sends (never Standby, never setup changes). It counts as done when the POS
+reports Navigate and navigation data arrives; one more try after 60 s, then a red light "Could
+not start POS navigation" and another try 10 minutes later. Settings > Recording > "Put the POS
+into Navigate when it is in Standby" turns it off (do that before putting the POS in Standby on
+purpose in POSView). Tested on ARAN59 2026-11-29.
 
 - The PCS address is found automatically from its display broadcast (default 192.168.0.40 if
   nothing is heard yet). PCS IP, port and session name are set on the **Settings** tab.

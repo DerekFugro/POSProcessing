@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QFormLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from posproc.display import DISPLAY_PORT, STALE_S, DisplayListener, Health, health_summary, nav_age
+from posproc.poscontrol import NavKeeper
 from posproc.logger import LiveStatus
 
 from . import styles
@@ -30,7 +31,7 @@ class HealthPanel(QGroupBox):
     status = Signal(object, float)   # latest LiveStatus from the display port, age in seconds
 
     def __init__(self, settings, parent=None):
-        super().__init__(f"POS health - display port UDP {DISPLAY_PORT} (same data POSView shows, listen only)", parent)
+        super().__init__(f"POS health - display port UDP {DISPLAY_PORT} (same data POSView shows)", parent)
         self.settings = settings
         self._create_widgets()
         self._create_layouts()
@@ -92,12 +93,21 @@ class HealthPanel(QGroupBox):
             return
         host = self.settings.logger_host if self.settings.display_only_from_pcs else ""
         self._listener = DisplayListener(host, self.settings.display_port,
-                                         on_status=self._bridge.status.emit, log=self._bridge.message.emit)
+                                         on_status=self._bridge.status.emit, log=self._bridge.message.emit,
+                                         keeper=self._make_keeper())
         self._thread = threading.Thread(target=self._listener.run, daemon=True)
         self._thread.start()
         self.listen_button.setText("Stop listening")
         self.source_label.setText(f"Listening on UDP {self.settings.display_port}"
                                   + (f" from {host}" if host else " (any PCS on this network)"))
+
+    def _make_keeper(self) -> NavKeeper:
+        """Switches a POS in Standby to Navigate while listening (Settings can turn it off)."""
+        def host() -> str:
+            s = self._listener.watch.status if self._listener else None
+            return self.settings.logger_host.strip() or (s.source_ip if s else "")
+        return NavKeeper(host, lambda: self.settings.auto_navigate, self.settings.control_port,
+                         log=self._bridge.message.emit)
 
     def stop(self):
         if self._listener:

@@ -11,6 +11,7 @@ import threading
 import time
 
 from .logger import ALIGN_STATUS, NO_DATA_WARN_S, LiveStatus, _StreamWatcher
+from .poscontrol import FAILED, NAVIGATE, STANDBY, SWITCHING
 
 DISPLAY_PORT = 5600
 RECV_SIZE = 65536
@@ -75,6 +76,10 @@ def health_summary(s: LiveStatus, age_s: float, now: float | None = None) -> dic
     if age_s <= STALE_S and s.source_ip and nav_age(s, now) > STALE_S:
         # POS is talking but not navigating: don't show the last solution as if it were current
         out["align"] = (NO_NAV_TEXT, Health.BAD)
+        if s.nav_mode == STANDBY and s.nav_mode_time and (now or time.time()) - s.nav_mode_time <= STALE_S:
+            out["align"] = ({SWITCHING: "Standby - app is switching it to Navigate",
+                             FAILED: "Standby - could not switch it to Navigate"}.get(s.nav_switch, "Standby"),
+                            Health.WARN if s.nav_switch == SWITCHING else Health.BAD)
         for key in ("pos_rms", "att_rms", "position"):
             out[key] = ("-", Health.NONE)
     return out
@@ -92,6 +97,20 @@ def record_status(s: LiveStatus, age_s: float, waited_s: float, recording: bool 
         if not s.source_ip and waited_s < LOOKING_FOR_POS_S:
             return Health.NONE, "Looking for the POS...", "Waiting for data from the POS."
         return Health.BAD, "No data from the POS", "Check the POS is switched on and the network cable is plugged in."
+    mode_fresh = s.nav_mode_time and (now or time.time()) - s.nav_mode_time <= STALE_S
+    standby = mode_fresh and s.nav_mode == STANDBY
+    if s.nav_switch == FAILED:
+        return Health.BAD, "Could not start POS navigation", ("The POS stays in Standby. Start navigation in "
+                                                              "POSView. The app tries again in a few minutes.")
+    if standby and s.nav_switch == SWITCHING:
+        return Health.WARN, "Starting POS navigation...", ("The POS was in Standby; the app has told it to "
+                                                           "navigate. It then needs time to align.")
+    if standby:
+        return Health.BAD, "POS in Standby", ("The POS is not navigating. Start navigation in POSView, or turn on "
+                                              "'Put the POS into Navigate' in Settings.")
+    if nav_age(s, now) > STALE_S and mode_fresh and s.nav_mode == NAVIGATE:
+        return Health.WARN, "Starting POS navigation...", ("The POS is in Navigate mode but not sending a "
+                                                           "position yet. Wait.")
     if nav_age(s, now) > STALE_S:
         if not s.nav_time and waited_s < LOOKING_FOR_POS_S:
             return Health.NONE, "Looking for the POS...", "Waiting for navigation data from the POS."
@@ -121,9 +140,10 @@ def record_status(s: LiveStatus, age_s: float, waited_s: float, recording: bool 
 class DisplayListener:
     """Background UDP listener. Calls on_status(LiveStatus, age_s) about once a second."""
 
-    def __init__(self, pcs_host: str = "", port: int = DISPLAY_PORT, on_status=None, log=print):
+    def __init__(self, pcs_host: str = "", port: int = DISPLAY_PORT, on_status=None, log=print, keeper=None):
         self.pcs_host, self.port = pcs_host.strip(), port
         self.on_status, self.log = on_status or (lambda s, a: None), log
+        self.keeper = keeper          # poscontrol.NavKeeper: switches a POS in Standby to Navigate
         self.watch = _StreamWatcher()
         self._stop = threading.Event()
         self.last_rx = 0.0
@@ -161,6 +181,10 @@ class DisplayListener:
                         self.log(f"PCS found at {addr[0]} (display data on UDP {self.port})")
                 if now - last_emit >= 1.0:
                     last_emit = now
+                    if self.keeper:
+                        self.keeper.update(self.watch.status)
                     self.on_status(self.watch.status, now - self.last_rx if self.last_rx else float("inf"))
         finally:
+            if self.keeper:
+                self.keeper.stop()
             sock.close()

@@ -75,6 +75,9 @@ class Settings:
     display_port: int = 5600
     display_listen_on_start: bool = True
     display_only_from_pcs: bool = False      # True: ignore display data not from logger_host
+    # POS control (TCP 5601): the only command ever sent is Message 50 "Navigate"
+    auto_navigate: bool = True               # put a POS that reports Standby into Navigate
+    control_port: int = 5601
 
     @classmethod
     def load(cls, path: Path = SETTINGS_FILE) -> "Settings":
