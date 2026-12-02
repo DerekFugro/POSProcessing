@@ -38,7 +38,6 @@ ACK_CODES = {0: "not applicable", 1: "accepted", 2: "accepted (too long)", 3: "a
              4: "parameter error", 5: "not applicable in current state", 6: "data not available",
              7: "message start error", 8: "message end error", 9: "byte count error", 10: "checksum error"}
 
-LEVER_MISMATCH = "mismatch"   # leverarms.MISMATCH (not imported: leverarms imports this module)
 
 # what the keeper is doing, for the status light
 IDLE, SWITCHING, FAILED = "", "switching", "failed"
@@ -148,8 +147,6 @@ class NavKeeper:
             return IDLE
         if not (fresh and s.nav_mode == STANDBY):
             return SWITCHING if self.sending else IDLE        # mode unknown: send nothing
-        if getattr(s, "lever_check", "") == LEVER_MISMATCH:
-            return IDLE                                       # never start navigating with wrong lever arms
         if self.sending or (self.sent_at and now - self.sent_at < CONFIRM_S):
             return SWITCHING
         if self.tries >= MAX_TRIES:

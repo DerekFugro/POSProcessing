@@ -15,12 +15,11 @@ still works the same. Everything below was run against the real POS (ARAN, PCS a
 |---|---|
 | **Window starts minimised** | Nothing to do. The crew opens it from the taskbar when needed (e.g. to copy lever arms). |
 | **POS in Standby is switched to Navigate by the app** | New status field `nav_mode`; new light messages `POS in Standby`, `Starting POS navigation...`, `Could not start POS navigation`. Just wait for `ok_to_collect`. |
-| **POS lever arms must match the ARAN database** | New status fields `lever_check`, `lever_detail`. Recording **does not start** on a mismatch or when the database cannot be read: Surveyor gets an `error` (at launch) or `ok: false` (to `start`) with a plain reason. Show it to the crew; after they fix it, send `start` again. See "Lever arms" below. |
+| **POS lever arms checked against the ARAN database (warning only)** | Status fields `lever_check`, `lever_detail`. Since 2026-12-02 a difference of 1 cm / 0.05 deg or more, or a database that cannot be read, is an **orange warning only**: recording starts and carries on, `ok_to_collect` stays true when it is the only message. Show the message to the crew. See "Lever arms" below. |
 | **Log file per recording** | `app_log.txt` in the session folder: every command and reply (not heartbeats), lever-arm result and POS state at the start. Useful when something went wrong. |
 | **Drive unplugged or full** | Recording does not stop: light red `Not recording - cannot write to the drive`, `warnings` says why, `ok_to_collect` false; it carries on by itself when the drive is back. Mark summaries have a new `lost_rows`. |
 | **Lever-arm copy puts the POS in Standby** | While the crew copies lever arms (Record tab button), the light is orange `Changing the POS lever arms...`, then the POS realigns (`Wait - POS is aligning`, needs static then a short drive). Copy is blocked while recording. |
 | **Processing finds the runs by itself** | `Process waiting recordings` (Process tab) or `POSProcessing.exe --cli --pending F:\` processes every unprocessed recording into `<session_folder>\PPK\`; `PPK\ppk_status.json` says `done` / `waiting` / `failed`. See "After post-processing" below. |
-| **Start can take a little longer** | Right after launch the app waits for the lever-arm check (normally 2-3 s, at most 30 s) before recording, so `logging` can come a little later. |
 
 **Which version has this:** all of it is in the installed app on ARAN59, **2026.11.29-de3b427**
 (installed 2026-11-29; the `hello` line reports `"version"`). Source: GitHub `main`, commit de3b427
@@ -30,8 +29,7 @@ and later.
 
 Surveyor starts this app as a **child process** with **stdin/stdout pipes**. The app opens
 its normal window **minimised** (Record tab, locked, "Controlled by Surveyor"; the crew can open it
-from the taskbar) and, once the POS lever arms are confirmed to match the ARAN database (normally
-2-3 s), **starts recording** into a new folder `<drive>\SurveyorPOS_YYYYMMDD_HHMMSS\`. The two programs exchange
+from the taskbar) and **starts recording** into a new folder `<drive>\SurveyorPOS_YYYYMMDD_HHMMSS\`. The two programs exchange
 **one JSON object per line**. Surveyor sends commands (`status`, `mark`, `stop`, ...); the app
 replies, and also sends a **heartbeat every 60 s**. Before collecting images at a location,
 Surveyor asks for `status` and **only collects when `ok_to_collect` is true** (recording and
@@ -130,38 +128,34 @@ Numbers that are not available are `null`.
 | green | `POS ready` - Full navigation, GNSS 5+ satellites, position RMS under 1 m | yes |
 | orange | `Wait - POS is aligning`, `Few satellites`, `Position accuracy low`, `POS lever arms not set`, `Recording, but data is missing`, `Recording, but no data` | no |
 | orange | `Starting POS navigation...` (the POS was in Standby; the app told it to navigate) | no |
-| orange | `Lever arms not checked` (the ARAN database cannot be read), `Changing the POS lever arms...` (a lever-arm copy is running) | no |
+| orange | `POS lever arms do not match the ARAN database`, `Lever arms not checked` (the ARAN database cannot be read) - warnings only, shown when nothing else is wrong | **yes** |
+| orange | `Changing the POS lever arms...` (a lever-arm copy is running) | no |
 | orange | `POS clock is not GPS or UTC` (Time 1 set to POS time in POSView - data cannot be processed) | no |
 | red | `Not recording - cannot write to the drive` (unplugged / full; recording carries on when it is back) | no |
-| red | `No data from the POS`, `No navigation from the POS`, `Not recording`, `POS in Standby`, `Could not start POS navigation`, `POS lever arms do not match the ARAN database` | no |
+| red | `No data from the POS`, `No navigation from the POS`, `Not recording`, `POS in Standby`, `Could not start POS navigation` | no |
 | grey | `Looking for the POS...` (first 10 s after start) | no |
 
-**Lever arms (2026-11-29):** the POS lever arms (IMU, GNSS, DMI, IMU mounting angles) must match
-the ARAN database (`PoslvConfiguration` on this PC's SQL Server) to 0.5 mm / 0.0005 deg. If they
-do not, or the database cannot be read, recording does not start and the app does not put the
-POS into Navigate. Surveyor shows the error to the crew; they open this app's window (taskbar)
-and use **Copy lever arms from the ARAN database to the POS** on the Record tab (it puts the POS
-in Standby, copies, checks, saves in the POS, checks again and puts it back into Navigate; about
-a minute, then the POS aligns again - expect `Changing the POS lever arms...`, then `Wait - POS is
-aligning`), then Surveyor sends `start` again. The Copy button is blocked while recording.
+**Lever arms (changed 2026-12-02 - warning only):** the app compares the POS lever arms (IMU,
+GNSS, DMI, IMU mounting angles) with the ARAN database (`PoslvConfiguration` on this PC's SQL
+Server). A difference of **1 cm / 0.05 deg or more**, or a database that cannot be read, gives an
+**orange warning** - recording starts and carries on, the POS is still put into Navigate, and
+`ok_to_collect` stays true when the lever-arm message is the only one. The warning is written to the
+recording's log. Show it to the crew: if the database is right they can open this app's window
+(taskbar) and use **Copy lever arms from the ARAN database to the POS** on the Record tab (after
+stopping the recording: it puts the POS in Standby, copies, checks, saves in the POS, checks again and
+puts it back into Navigate; about a minute, then the POS aligns again - expect `Changing the POS lever
+arms...`, then `Wait - POS is aligning`).
 
 | `lever_check` | Meaning | Recording starts? |
 |---|---|---|
-| `ok` | POS matches the database | yes |
-| `mismatch` | they differ; `lever_detail` lists each value, e.g. `Ref -> GNSS lever arm Z: database -3.0910, POS -3.0900 m` | no (red light) |
-| `no_database` | the database cannot be read; `lever_detail` says why | no (orange light) |
-| `waiting` | just opened, check not finished (2-3 s) | `start` waits up to 30 s |
+| `ok` | POS matches the database (within 1 cm / 0.05 deg) | yes |
+| `mismatch` | they differ; `lever_detail` lists each value, e.g. `Ref -> GNSS lever arm Z: database -3.0910, POS -3.0700 m` | yes - orange warning |
+| `no_database` | the database cannot be read; `lever_detail` says why | yes - orange warning |
+| `waiting` | just opened, check not finished (2-3 s) | yes - the result follows in the log |
 | `off` | check turned off in Settings (bench tests only) | yes |
-| `bypassed` | database could not be read and a person chose "Record anyway" in the window | yes |
 
-The `error` text starts with `Not started:`, for example:
-
-- `Not started: the POS lever arms do not match the ARAN database (Ref -> GNSS lever arm Z: database -3.0910, POS -3.0900 m). Use 'Copy lever arms from the ARAN database' on the Record tab, or fix them in POSView.`
-- `Not started: cannot check the POS lever arms. Cannot read the ARAN database: ...`
-- If the check has not finished after 30 s: `Still checking the POS lever arms against the ARAN database - try again in a few seconds.`
-
-If the values change during a recording (someone edits POSView), recording continues but the
-light goes red and `ok_to_collect` is false until they match again.
+Before 2026-12-02 (installed version 2026.11.29-de3b427 and older) a 0.5 mm difference or an
+unreadable database stopped recording from starting, with an `error` starting `Not started:`.
 
 Tested 2026-11-29 on ARAN59 with the source app: a launch like Surveyor's waited about 3 s for
 the check, then recorded (`lever_check: ok`); a 1 mm GNSS change on the POS turned the light red
@@ -185,7 +179,7 @@ One JSON object per line. `"id"` is optional (any number or string) and is echoe
 | Command | Example | Reply |
 |---|---|---|
 | `status` | `{"cmd":"status","id":1}` | `reply` with status fields |
-| `start` | `{"cmd":"start","id":2}` | starts recording if it is not running (it starts by itself at launch; use this after `stop` or a start error). `ok` false + `error` if it cannot (drive missing, lever arms do not match the ARAN database, database cannot be read) |
+| `start` | `{"cmd":"start","id":2}` | starts recording if it is not running (it starts by itself at launch; use this after `stop` or a start error). `ok` false + `error` if it cannot (e.g. drive missing). Lever-arm problems never stop it (warning only) |
 | `mark` | `{"cmd":"mark","label":"Position3","seconds":300,"folder":"F:\\Ext\\OldSchool\\Cam1\\Position3","id":3}` | see Marks below. `seconds` optional (default 300, max 3600). `folder` optional (protocol 2) |
 | `stop` | `{"cmd":"stop","id":4}` | stops recording, closes the files cleanly, replies with `files`, `closed_marks` (each with its mark summary, `complete` false), `session_folder`. The app stays open |
 | `quit` | `{"cmd":"quit","id":5}` | like `stop`, then the app closes (`bye`, exit code 0) |
@@ -334,8 +328,8 @@ Notes on the values:
 
 1. Start the app with `--out <drive>`; wait for `hello`, then `logging` (normally a few
    seconds; allow up to ~45 s). If an `error` with `"cmd":"start"` arrives, show its `error`
-   text to the crew. For lever-arm errors (`Not started: ... lever arms ...`) let them fix it in
-   this app's window (Copy button), then send `start` again and wait for `ok: true`. If
+   text to the crew, fix it, then send `start` again and wait for `ok: true`. (Lever-arm problems
+   no longer stop recording - they are an orange warning; see "Lever arms".) If
    `logging` has not come within ~45 s and there is no error, show that and stop.
 2. Watch heartbeats. If none for 2-3 minutes, treat the POS app as gone.
 3. At each position: make its folder, send `status`; if `ok_to_collect` is false, show
@@ -382,7 +376,7 @@ a run's CSVs hold post-processed values yet.
 | `posproc/control.py` | line protocol: command checking, JSON lines (no Qt; tested) |
 | `posproc/marks.py` | mark CSVs, `marks.csv` and the mark summary (tested) |
 | `gui/surveyor_link.py` | stdin reader thread / stdout writer |
-| `gui/main_window.py` | command handling, heartbeat, status fields, clean shutdown, start waits for the lever check |
+| `gui/main_window.py` | command handling, heartbeat, status fields, clean shutdown |
 | `posproc/leverarms.py` | POS lever arms vs ARAN database, copy database -> POS (tested) |
 | `posproc/poscontrol.py` | Standby -> Navigate (tested) |
 | `posproc/marklog.py` | after processing: mark CSVs get post-processed positions (tested) |

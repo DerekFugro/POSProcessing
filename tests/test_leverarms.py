@@ -44,16 +44,31 @@ def test_matching_pos_has_no_differences():
 
 
 def test_differences_listed_per_value():
-    pos = _changed(gnss=(0.0, 0.0, 0.0), dmi=(-4.86491, -0.887882, 0.362))
+    pos = _changed(gnss=(0.0, 0.0, 0.0), dmi=(-4.86491, -0.887882, 0.375))
     d = la.differences(DB, la.from_pos(*_pos(pos)))
     assert [(x["field"], x["axis"]) for x in d] == [("gnss", "X"), ("gnss", "Y"), ("gnss", "Z"), ("dmi", "Z")]
     assert "Ref -> GNSS lever arm X: database -6.1960, POS 0.0000 m" in la.describe(d)
 
 
-def test_one_millimetre_is_caught():
-    # 2026-11-29: a 1 mm GNSS Z change on the POS was missed with a 1 mm tolerance (float32 rounding)
-    z = struct.unpack("<f", struct.pack("<f", DB.gnss[2] + 0.001))[0]
-    assert la.differences(DB, la.from_pos(*_pos(_changed(gnss=(DB.gnss[0], DB.gnss[1], z))))) != []
+def _gnss_z_off(dz):
+    z = struct.unpack("<f", struct.pack("<f", DB.gnss[2] + dz))[0]          # as the POS stores it
+    return la.differences(DB, la.from_pos(*_pos(_changed(gnss=(DB.gnss[0], DB.gnss[1], z)))))
+
+
+def test_warns_from_one_centimetre():
+    # 2026-12-02 (Derek): 0.5 mm was too tight - warn from 1 cm / 0.05 deg
+    assert _gnss_z_off(0.009) == []
+    assert _gnss_z_off(-0.009) == []
+    assert _gnss_z_off(0.010) != []                       # exactly 1 cm, even after float32 rounding
+    assert _gnss_z_off(-0.010) != []
+    assert _gnss_z_off(0.25) != []
+
+
+def test_mounting_angle_tolerance():
+    def off(da):
+        a = struct.unpack("<f", struct.pack("<f", DB.angles[1] + da))[0]
+        return la.differences(DB, la.from_pos(*_pos(_changed(angles=(DB.angles[0], a, DB.angles[2])))))
+    assert off(0.04) == [] and off(0.05) != []
 
 
 def test_save_message_is_exactly_what_was_tested_on_the_truck():
@@ -213,20 +228,45 @@ def test_watch_states():
     assert _run(_watch(lambda server: DB, enabled=False), _status_with(DB)) == la.OFF
 
 
-def test_navigate_not_sent_while_lever_arms_mismatch():
+def test_navigate_still_sent_while_lever_arms_mismatch():
+    # 2026-12-02 (Derek): a lever-arm mismatch only warns - it does not stop Navigate
     sent = []
     k = pc.NavKeeper(lambda: "10.0.0.1", lambda: True, log=lambda m: None,
                      sender=lambda h, p, stop=None: sent.append(h) or "")
     s = LiveStatus(nav_mode=pc.STANDBY, nav_mode_time=time.time(), lever_check=la.MISMATCH)
-    assert k.update(s) == pc.IDLE and sent == []
-    s.lever_check = la.OK
     k.update(s)
     k._thread.join(2)
     assert sent == ["10.0.0.1"]
 
 
-def test_light_red_on_mismatch():
+def _ready(**kw):
     now = time.time()
-    s = LiveStatus(source_ip="10.0.0.1", lever_check=la.MISMATCH, lever_detail="GNSS Z differs")
+    s = LiveStatus(source_ip="10.0.0.1", nav_time=now, align=0, time_type=2, gnss_status="OmniSTAR", nsv=20,
+                   rms_neu=(0.1, 0.1, 0.1))
+    for k, v in kw.items():
+        setattr(s, k, v)
+    return s, now
+
+
+def test_mismatch_is_an_orange_warning_only():
+    s, now = _ready(lever_check=la.MISMATCH, lever_detail="GNSS Z differs")
     level, title, detail = record_status(s, 0.5, 60, now=now)
-    assert level == Health.BAD and "do not match" in title and "GNSS Z differs" in detail
+    assert level == Health.WARN and "do not match" in title and "GNSS Z differs" in detail
+    assert "carries on" in detail
+    s, now = _ready(lever_check=la.MISMATCH, align=4)          # a real problem still shows first
+    assert record_status(s, 0.5, 60, now=now)[1] == "Wait - POS is aligning"
+    s, now = _ready(lever_check=la.NO_DATABASE, lever_detail="Cannot read the ARAN database.")
+    assert record_status(s, 0.5, 60, now=now)[:2] == (Health.WARN, "Lever arms not checked")
+
+
+def test_mark_stays_green_through_a_lever_warning():
+    from posproc.marks import _Stats
+    st = _Stats()
+    row = {"time1_s": 1.0, "roll_deg": 0.0, "pitch_deg": 0.0, "heading_deg": 0.0}
+    st.add(row, "green", "POS ready")
+    st.add(row, "orange", la.MISMATCH_TITLE)
+    st.add(row, "orange", la.NOT_CHECKED_TITLE)
+    out = st.summary(3)
+    assert out["green_whole_time"] and out["worst_light"] == "orange"   # still reported, not counted
+    st.add(row, "orange", "Wait - POS is aligning")
+    assert not st.summary(4)["green_whole_time"]

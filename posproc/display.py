@@ -11,7 +11,7 @@ import threading
 import time
 
 from .logger import ALIGN_STATUS, NO_DATA_WARN_S, LiveStatus, _StreamWatcher
-from .leverarms import MISMATCH, NO_DATABASE
+from .leverarms import MISMATCH, MISMATCH_TITLE, NO_DATABASE, NOT_CHECKED_TITLE, WARN_TITLES
 from .poscontrol import FAILED, NAVIGATE, PAUSED, STANDBY, SWITCHING
 
 DISPLAY_PORT = 5600
@@ -35,7 +35,9 @@ LOOKING_FOR_POS_S = 10.0     # grey "looking" before red "no data" when nothing 
 class Health:
     GOOD, WARN, BAD, NONE = "good", "warn", "bad", "none"
 POS_TIME = 0                  # Group 1 time-types low nibble: 0 POS, 1 GPS, 2 UTC
-LEVER_MISMATCH_TITLE = "POS lever arms do not match the ARAN database"
+# Lever-arm warnings show only when nothing else is wrong (titles live in leverarms)
+LEVER_MISMATCH_TITLE, LEVER_NOT_CHECKED_TITLE = MISMATCH_TITLE, NOT_CHECKED_TITLE
+LEVER_WARN_TITLES = WARN_TITLES
 
 
 def grade(value: float, good: float, warn: float) -> str:
@@ -108,9 +110,6 @@ def record_status(s: LiveStatus, age_s: float, waited_s: float, recording: bool 
     if s.nav_switch == PAUSED:
         return Health.WARN, "Changing the POS lever arms...", ("The POS is in Standby while the lever arms are "
                                                                "copied and saved. It goes back to Navigate after.")
-    if s.lever_check == MISMATCH:
-        return Health.BAD, LEVER_MISMATCH_TITLE, ("The POS and the ARAN database disagree: " + s.lever_detail
-                                                  + ". Use 'Copy lever arms from the ARAN database' on the Record tab.")
     if s.nav_switch == FAILED:
         return Health.BAD, "Could not start POS navigation", ("The POS stays in Standby. Start navigation in "
                                                               "POSView. The app tries again in a few minutes.")
@@ -141,8 +140,6 @@ def record_status(s: LiveStatus, age_s: float, waited_s: float, recording: bool 
     if s.align != 0:
         nav = ALIGN_STATUS.get(s.align, f"status {s.align}")
         return Health.WARN, "Wait - POS is aligning", f"Navigation: {nav}. Wait for Full navigation."
-    if s.lever_check == NO_DATABASE:
-        return Health.WARN, "Lever arms not checked", s.lever_detail
     if not s.gnss_status:
         return Health.WARN, "Waiting for GNSS", "No GNSS status from the POS yet."
     if s.nsv < 5:
@@ -152,6 +149,13 @@ def record_status(s: LiveStatus, age_s: float, waited_s: float, recording: bool 
     if not worst <= RECORD_POS_RMS_OK_M:
         return Health.WARN, "Position accuracy low", (f"Position error about {worst:.1f} m." if worst == worst
                                                       else "No position accuracy from the POS yet.")
+    if s.lever_check == MISMATCH:
+        return Health.WARN, LEVER_MISMATCH_TITLE, ("The POS and the ARAN database differ by 1 cm / 0.05 deg or "
+                                                   "more: " + s.lever_detail + ". Recording carries on. Check "
+                                                   "which is right; 'Copy lever arms from the ARAN database' "
+                                                   "is on the Record tab.")
+    if s.lever_check == NO_DATABASE:
+        return Health.WARN, LEVER_NOT_CHECKED_TITLE, s.lever_detail + " Recording carries on."
     return Health.GOOD, "POS ready", f"Full navigation · {s.gnss_status}, {s.nsv} satellites"
 
 

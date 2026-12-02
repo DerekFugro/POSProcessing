@@ -2,8 +2,8 @@
 
 The ARAN database (local SQL Server, table dbo.PoslvConfiguration) is the truck's record of its
 measured lever arms. The POS reports its own in Message 20 (IMU, primary GNSS, IMU mounting
-angles) and Message 22 (DMI) about once a second. They must match before the app navigates or
-records.
+angles) and Message 22 (DMI) about once a second. A difference of 1 cm / 0.05 deg or more is a
+warning only (Derek, 2026-12-02): it never stops recording or the switch to Navigate.
 
 Byte positions (record starts at '$MSG'), checked 2026-11-29 on ARAN59 (LV-220 S/N 10481) against
 the database values: Message 20 ref->IMU at 13, ref->primary GNSS at 25, IMU mounting angles
@@ -35,8 +35,9 @@ DMI_OFFSET = 14
 TRANSACTION_OFFSET = 8
 TRANSACTION = 1
 MSG_SAVE, SAVE_TO_NVM = 54, 1
-TOL_M = 0.0005                # half a millimetre: float32 rounding is ~1e-7 m, a 1 mm change is caught
-TOL_DEG = 0.0005
+TOL_M = 0.01                  # warn when a lever arm differs by 1 cm or more (Derek, 2026-12-02)
+TOL_DEG = 0.05                # warn when a mounting angle differs by 0.05 deg or more
+FLOAT_SLACK = 1e-5            # float32 rounding: a value set exactly 1 cm off still counts as 1 cm
 SQL_TIMEOUT_S = 15
 SQL_LOGIN_TIMEOUT_S = 5
 CONFIG_TABLE = "PoslvConfiguration"
@@ -51,6 +52,11 @@ FIELDS = [("imu", "Ref -> IMU lever arm", "m"), ("gnss", "Ref -> GNSS lever arm"
 # check states (status.lever_check)
 OK, MISMATCH, NO_DATABASE, WAITING, OFF = "ok", "mismatch", "no_database", "waiting", "off"
 BYPASSED = "bypassed"         # database not reachable and the user chose to record anyway
+# Status-light titles for the two lever-arm warnings. They never stop recording or collecting
+# (Derek, 2026-12-02): ok_to_collect and a mark's green_whole_time ignore them.
+MISMATCH_TITLE = "POS lever arms do not match the ARAN database"
+NOT_CHECKED_TITLE = "Lever arms not checked"
+WARN_TITLES = (MISMATCH_TITLE, NOT_CHECKED_TITLE)
 
 
 class LeverError(RuntimeError):
@@ -81,7 +87,7 @@ def differences(db: Setup, pos: Setup) -> list[dict]:
     for key, name, units in FIELDS:
         tol = TOL_DEG if units == "deg" else TOL_M
         for axis, a, b in zip("XYZ", getattr(db, key), getattr(pos, key)):
-            if not abs(a - b) <= tol:
+            if not abs(a - b) < tol - FLOAT_SLACK:
                 out.append({"field": key, "name": name, "axis": axis, "database": a, "pos": b, "units": units})
     return out
 

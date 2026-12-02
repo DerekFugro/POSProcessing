@@ -17,6 +17,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .leverarms import WARN_TITLES as LEVER_WARN_TITLES
+
 DEFAULT_MARK_SECONDS = 300.0
 MAX_MARK_SECONDS = 3600.0
 WALL_GRACE_S = 5.0            # end a mark by the PC clock this long after its time if POS time stalls
@@ -64,7 +66,7 @@ class _Stats:
             self.first_t = t
         self.last_t = t
         self.time_type = row.get("time_type") or self.time_type
-        if light != "green":
+        if light != "green" and message not in LEVER_WARN_TITLES:   # lever-arm warnings don't count
             self.green_whole_time = False
         if not self.worst_light or LIGHT_RANK.get(light, 2) > LIGHT_RANK.get(self.worst_light, 2):
             self.worst_light, self.worst_message = light, message

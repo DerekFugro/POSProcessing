@@ -136,14 +136,15 @@ purpose in POSView). Tested on ARAN59 2026-11-29.
 
 **Lever arms vs the ARAN database.** The app reads the POS lever arms (Message 20: IMU, GNSS, IMU
 mounting angles; Message 22: DMI) and compares them with `PoslvConfiguration` in the ARAN database
-on this PC's SQL Server (read-only, Windows sign-in, via `sqlcmd`). If they differ (more than
-0.5 mm / 0.0005 deg) the light is red, the POS is not put into Navigate and recording does not start.
-The Record tab then shows **Copy lever arms from the ARAN database to the POS**: after a Yes/No with
+on this PC's SQL Server (read-only, Windows sign-in, via `sqlcmd`). If they differ by **1 cm /
+0.05 deg or more** the light is **orange** with the values that differ - a **warning only**: recording
+and the switch to Navigate carry on (changed 2026-12-02; before, 0.5 mm blocked recording). The
+Record tab then shows **Copy lever arms from the ARAN database to the POS**: after a Yes/No with
 both sets of values it backs up the POS setup (`ProgramData\Fugro Roadware\POSProcessing\pos_setup_backups`), puts the POS in **Standby**, sends only those values, checks, saves them in the POS (Message 54 "save"),
 checks again and puts it back into Navigate (it then aligns again). If a step fails the POS is
-left in Standby. Copy is blocked while recording. The database is never written. If the database cannot be read: orange light and
-"Record anyway?" (Surveyor gets an error instead). Settings > Recording can turn the check off for
-bench tests.
+left in Standby. Copy is blocked while recording. The database is never written. If the database
+cannot be read: orange light "Lever arms not checked", recording carries on. Either warning is also
+written to the recording's log. Settings > Recording can turn the check off for bench tests.
 
 **Log file.** Everything the app's log panels show (recording, POS messages, lever-arm checks and
 copies, Navigate commands, Surveyor commands in and out, processing) is written with date and
