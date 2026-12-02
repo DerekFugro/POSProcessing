@@ -96,13 +96,23 @@ def _runner(dbs, rows):
 
 
 def _row(setup, angles_rad):
-    return [str(v) for v in (*setup.imu, *setup.gnss, *setup.dmi, *angles_rad)] + ["2026-11-16 12:43:35"]
+    return [str(v) for v in (*setup.imu, *setup.gnss, *setup.dmi, *angles_rad)] + ["2026-11-16 12:43:35", "28"]
 
 
 def test_read_database_finds_the_aran_database_and_converts_angles():
     rad = [math.radians(a) for a in DB.angles]
     s = la.read_database(runner=_runner(["ARAN59", "Other"], {"ARAN59": [_row(DB, rad)]}))
-    assert la.differences(DB, s) == [] and s.source.startswith("ARAN59")
+    assert la.differences(DB, s) == [] and s.source.startswith("ARAN59") and "row 28" in s.source
+
+
+def test_read_database_asks_for_the_newest_row_only():
+    """The table is a log: one row, newest time first, highest row number when times tie."""
+    seen = []
+    rad = [math.radians(a) for a in DB.angles]
+    run = _runner(["ARAN59"], {"ARAN59": [_row(DB, rad)]})
+    la.read_database(runner=lambda q, d: seen.append(q) or run(q, d))
+    q = seen[-1]
+    assert "TOP 1" in q and "ORDER BY TimeChanged DESC, IdPoslvConfiguration DESC" in q
 
 
 @pytest.mark.parametrize("dbs, rows, text", [

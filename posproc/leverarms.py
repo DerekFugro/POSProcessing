@@ -131,7 +131,7 @@ def _sql(query: str, server: str, database: str = "master", runner=None) -> list
 
 
 def read_database(server: str = "localhost", runner=None) -> Setup:
-    """Lever arms from the installed, enabled row of dbo.PoslvConfiguration in whichever database
+    """Lever arms from the newest installed, enabled row of dbo.PoslvConfiguration in whichever database
     on this server has that table (ARAN59, ARAN69, ...)."""
     names = [r[0] for r in _sql("SELECT name FROM sys.databases WHERE database_id > 4 AND state = 0 "
                                 "ORDER BY name", server, runner=runner)]
@@ -141,20 +141,21 @@ def read_database(server: str = "localhost", runner=None) -> Setup:
         raise LeverError(f"No ARAN database with a {CONFIG_TABLE} table on {server}.")
     if len(found) > 1:
         raise LeverError(f"More than one ARAN database on {server} ({', '.join(found)}); cannot tell which to use.")
-    rows = _sql("SELECT TOP 2 XImuLeverArm, YImuLeverArm, ZImuLeverArm, XGpsLeverArm, YGpsLeverArm, ZGpsLeverArm, "
+    # The table is a log of setting changes (Derek, 2026-12-02): the newest installed, enabled row is
+    # the current setup. Rows saved at the same time (ARAN59 rows 27/28) -> the highest row number.
+    rows = _sql("SELECT TOP 1 XImuLeverArm, YImuLeverArm, ZImuLeverArm, XGpsLeverArm, YGpsLeverArm, ZGpsLeverArm, "
                 "XDmiLeverArm, YDmiLeverArm, ZDmiLeverArm, XAngle, YAngle, ZAngle, "
-                f"CONVERT(varchar(19), TimeChanged, 120) FROM dbo.{CONFIG_TABLE} "
-                "WHERE Installed = 1 AND Enabled = 1 ORDER BY TimeChanged DESC", server, found[0], runner)
+                f"CONVERT(varchar(19), TimeChanged, 120), IdPoslvConfiguration FROM dbo.{CONFIG_TABLE} "
+                "WHERE Installed = 1 AND Enabled = 1 ORDER BY TimeChanged DESC, IdPoslvConfiguration DESC",
+                server, found[0], runner)
     if not rows:
         raise LeverError(f"{found[0]}: no installed, enabled row in {CONFIG_TABLE}.")
-    if len(rows) > 1:
-        raise LeverError(f"{found[0]}: more than one installed, enabled row in {CONFIG_TABLE}.")
     try:
         v = [float(x) for x in rows[0][:12]]
     except ValueError as exc:
         raise LeverError(f"{found[0]}: a lever arm in {CONFIG_TABLE} is empty or not a number.") from exc
     return Setup(tuple(v[0:3]), tuple(v[3:6]), tuple(v[6:9]), tuple(math.degrees(a) for a in v[9:12]),
-                 f"{found[0]} ({CONFIG_TABLE}, changed {rows[0][12]})")
+                 f"{found[0]} ({CONFIG_TABLE} row {rows[0][13]}, changed {rows[0][12]})")
 
 
 # ---------------- copy database -> POS ----------------
