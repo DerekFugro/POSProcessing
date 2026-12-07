@@ -58,6 +58,7 @@ def test_drive_gone_keeps_connection_then_resumes(tmp_path):
     lg = PcsLogger("10.0.0.1", tmp_path, log=lambda m: None)
     lg._new_session()
     lg._fh = _BadFile()
+    lg._wait_record = False                                   # already writing
     lg._write(b"abc")                                         # must not raise
     s = lg.watch.status
     assert s.write_error and s.lost_bytes == 3
@@ -68,10 +69,55 @@ def test_drive_gone_keeps_connection_then_resumes(tmp_path):
     assert s.write_error in lg._warnings(60, s)
     lg._try_resume()                                          # drive back
     assert not s.write_error
-    lg._write(b"fgh")
+    rec = _record(1, 40)
+    lg._write(b"fgh" + rec)                                   # the new file starts at a record
     lg._close_file()
-    assert Path(s.files[-1]).read_bytes() == b"fgh"
+    assert Path(s.files[-1]).read_bytes() == rec
     assert s.files[-1].endswith(".000")
+
+
+# ---------- files split only between records (POSPac MMS reads each file like the USB logs) ----------
+def _record(rid, length, tag=b"$GRP"):
+    """A record of the given total length: tag, id, byte count (= length - 8), filler, "$#"."""
+    import struct
+    return tag + struct.pack("<HH", rid, length - 8) + bytes(length - 10) + b"$#"
+
+
+def _records_in(path):
+    import struct
+    b, i, out = Path(path).read_bytes(), 0, 0
+    while i < len(b):
+        assert b[i:i + 4] in (b"$GRP", b"$MSG"), f"{path} has a broken record at byte {i}"
+        i += 8 + struct.unpack_from("<H", b, i + 6)[0]
+        assert b[i - 2:i] == b"$#"
+        out += 1
+    assert i == len(b), f"{path} ends inside a record"
+    return out
+
+
+def test_files_split_only_between_records(tmp_path):
+    lg = PcsLogger("10.0.0.1", tmp_path, file_size=1000, log=lambda m: None)
+    stream = b"".join(_record(g, n, t) for g, n, t in [(1, 140, b"$GRP"), (2, 88, b"$GRP"),
+                                                       (50, 16, b"$MSG"), (10001, 300, b"$GRP")] * 40)
+    lead = _record(3, 120)[50:]                               # joined mid-record: dropped
+    data = lead + stream
+    for k in range(0, len(data), 97):                         # odd chunk sizes cut records anywhere
+        lg._write(data[k:k + 97])
+    lg._close_file()
+    files = lg.watch.status.files
+    assert len(files) >= 10
+    assert sum(_records_in(f) for f in files) == 160          # every record, each file whole records
+    assert b"".join(Path(f).read_bytes() for f in files) == stream
+    assert all(Path(f).stat().st_size < 1000 + 300 for f in files)
+
+
+def test_not_pos_data_is_still_written(tmp_path):
+    lg = PcsLogger("10.0.0.1", tmp_path, log=lambda m: None)
+    lg._new_session()
+    lg._write(b"x" * 1000)                                    # held while looking for a record
+    lg._flush_skipped()                                       # connection ended: kept, not lost
+    lg._close_file()
+    assert Path(lg.watch.status.files[0]).read_bytes() == b"x" * 1000
 
 
 def test_mark_rows_lost_on_a_bad_drive_do_not_raise(tmp_path):

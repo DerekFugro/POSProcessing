@@ -26,7 +26,8 @@ from .pcs import ZERO_LEVER_WARNING, lever_arms_from_msg20
 DEFAULT_HOST = "192.168.0.40"        # your trucks' PCS (Applanix factory default is 192.168.53.100)
 DEFAULT_PORT = 5603                  # Ethernet Logging Data Port (POS ICD)
 DEFAULT_SESSION_NAME = "SurveyorPOS"  # each Start makes <out>\<name>_YYYYMMDD_HHMMSS
-FILE_SIZE = 8 * 1024 * 1024          # same ~8 MB split as PCS USB logging
+FILE_SIZE = 8 * 1024 * 1024          # same ~8 MB split as PCS USB logging (only between records)
+WAIT_RECORD_MAX = 1024 * 1024        # no POS record start in this much data: write it as received
 RECV_SIZE = 65536
 CONNECT_TIMEOUT_S = 5.0
 RECV_TIMEOUT_S = 2.0
@@ -105,6 +106,52 @@ def nav_row(s: LiveStatus) -> dict:
     return {"time1_s": s.time1, "time_type": TIME_TYPES.get(s.time_type, ""), "lat_deg": s.lat, "lon_deg": s.lon,
             "height_m": s.h, "roll_deg": s.roll, "pitch_deg": s.pitch, "heading_deg": s.heading,
             "speed_mps": s.speed, "align_status": s.align, "rms_n_m": n, "rms_e_m": e, "rms_d_m": d}
+
+
+RECORD_TAGS = (b"$GRP", b"$MSG")
+RECORD_HEAD = 8                      # tag + ushort id + ushort byte count (record length - 8)
+
+
+class _RecordStarts:
+    """Follows the POS records through the byte stream (by their byte counts) and says where
+    each new record starts in a chunk, so a file is only ever split between records - like the
+    POS's own USB logging. If the stream is out of step (a record not ending in "$#"), it slides
+    forward a byte at a time until it finds a record start again."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self._head = b""             # start of a record header not complete yet
+        self._left = 0               # bytes of the current record still to come
+        self._end = b""              # last bytes of the current record (should be "$#")
+
+    def starts(self, data: bytes) -> list[int]:
+        """Positions in data where a complete-header record starts."""
+        out, pos, n = [], 0, len(data)
+        while pos < n:
+            if self._left:
+                take = min(self._left, n - pos)
+                self._end = (self._end + data[pos + take - 2:pos + take] if take >= 2
+                             else self._end + data[pos:pos + take])[-2:]
+                pos += take
+                self._left -= take
+                if not self._left and self._end != b"$#":
+                    self._head = b""                     # out of step: look for the next record
+                continue
+            take = min(RECORD_HEAD - len(self._head), n - pos)
+            self._head += data[pos:pos + take]
+            pos += take
+            if len(self._head) < RECORD_HEAD:
+                break
+            if self._head[:4] in RECORD_TAGS:
+                if pos - RECORD_HEAD >= 0:
+                    out.append(pos - RECORD_HEAD)
+                self._left = struct.unpack_from("<H", self._head, 6)[0]
+                self._head, self._end = b"", b""
+            else:
+                self._head = self._head[1:]              # out of step: slide one byte
+        return out
 
 
 class _StreamWatcher:
@@ -201,6 +248,9 @@ class PcsLogger:
         self._base = ""
         self._folder: Path | None = None
         self._lost_since = 0.0
+        self._records = _RecordStarts()
+        self._wait_record = True                 # each connection's data starts a file at a record
+        self._skipped = bytearray()              # data held while waiting for the first record start
         self.watch = _StreamWatcher()
         self.marks = MarkRecorder()
         self.closed_marks: list[dict] = []
@@ -228,6 +278,9 @@ class PcsLogger:
                     self._stop.wait(RECONNECT_WAIT_S)
                     continue
                 sock.settimeout(RECV_TIMEOUT_S)
+                self._flush_skipped()
+                self._records.reset()                   # new stream: a new file from its first record
+                self._wait_record = True
                 s.connected, s.error, s.state = True, "", "Logging"
                 self.log(f"Connected to {self.host}:{self.port}")
                 last_data = time.time()
@@ -263,6 +316,7 @@ class PcsLogger:
                 finally:
                     sock.close()
         finally:
+            self._flush_skipped()
             self._close_file()
             self.closed_marks = self.marks.close_all()
             s.connected, s.state = False, "Stopped"
@@ -294,15 +348,42 @@ class PcsLogger:
         self.log(f"Writing {path}")
 
     def _write(self, data: bytes):
-        """Write to the current file. If the drive is unplugged or full, keep the POS connection,
-        count the lost data and try again every second (_try_resume)."""
+        """Write to the current file. A new file is only started where a POS record starts (the
+        first record start after the size limit), so every file is whole records like the POS's
+        USB files. If the drive is unplugged or full, keep the POS connection, count the lost data
+        and try again every second (_try_resume)."""
         s = self.watch.status
+        starts = self._records.starts(data)
         if s.write_error:
             s.lost_bytes += len(data)
             return
         try:
-            if self._fh is None or self._fh.tell() >= self.file_size:
+            if self._wait_record:                        # (re)connected or drive back: the new
+                if starts:                               # file begins at a record start; the
+                    skipped = len(self._skipped) + starts[0]  # piece of record before it is dropped
+                    if skipped:
+                        self.log(f"Skipped {skipped} bytes (part of a POS record) to start the file on a record.")
+                    data, starts = data[starts[0]:], [p - starts[0] for p in starts]
+                elif len(self._skipped) + len(data) <= WAIT_RECORD_MAX:
+                    self._skipped += data
+                    return
+                else:                                    # no POS records seen: keep it all as sent
+                    self.log("No POS records found in the data - writing it as received.")
+                    data, starts = bytes(self._skipped) + data, []
+                self._skipped = bytearray()
+                self._wait_record = False
+                if self._fh is None or self._fh.tell():
+                    self._open_next()
+            if self._fh is None:
                 self._open_next()
+            size = self._fh.tell()
+            cut = next((p for p in starts if size + p >= self.file_size), None)
+            if cut is None and size >= self.file_size + WAIT_RECORD_MAX:
+                cut = 0                                  # no record starts at all: split anyway
+            if cut is not None:
+                self._fh.write(data[:cut])
+                self._open_next()
+                data = data[cut:]
             self._fh.write(data)
         except OSError as exc:
             s.write_error = f"Cannot write to {self._folder or self.out_root}: {exc}"
@@ -310,6 +391,16 @@ class PcsLogger:
             self._lost_since = time.time()
             self._drop_file()
             self.log(f"ERROR: {s.write_error}. Still connected to the POS; trying again every second.")
+
+    def _flush_skipped(self):
+        """Data held while waiting for a record start that never came (not POS records, or the
+        connection ended): keep it rather than lose it."""
+        if not self._skipped:
+            return
+        data, self._skipped = bytes(self._skipped), bytearray()
+        self._wait_record = False
+        self._write(data)
+        self._wait_record = True
 
     def _try_resume(self):
         """Drive back (or space freed): carry on in the next file of the same recording."""
@@ -321,6 +412,7 @@ class PcsLogger:
         except OSError:
             self._drop_file()
             return
+        self._wait_record = True
         gap = time.time() - self._lost_since
         self.log(f"Writing again after {gap:.0f} s: {s.lost_bytes / 1e6:.1f} MB of POS data could not be "
                  f"written (a gap in the recording).")
