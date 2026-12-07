@@ -21,9 +21,17 @@ still works the same. Everything below was run against the real POS (ARAN, PCS a
 | **Lever-arm copy puts the POS in Standby** | While the crew copies lever arms (Record tab button), the light is orange `Changing the POS lever arms...`, then the POS realigns (`Wait - POS is aligning`, needs static then a short drive). Copy is blocked while recording. |
 | **Processing finds the runs by itself** | `Process waiting recordings` (Process tab) or `POSProcessing.exe --cli --pending F:\` processes every unprocessed recording into `<session_folder>\PPK\`; `PPK\ppk_status.json` says `done` / `waiting` / `failed`. See "After post-processing" below. |
 
-**Which version has this:** all of it is in the installed app on ARAN59, **2026.11.29-de3b427**
-(installed 2026-11-29; the `hello` line reports `"version"`). Source: GitHub `main`, commit de3b427
-and later.
+### What changed for Surveyor on 2026-12-07 (still protocol 2: nothing to change on the Surveyor side)
+
+| Change | What Surveyor sees / should do |
+|---|---|
+| **POS files split only between records** | Each `.000/.001...` file now starts with a whole POS record and ends with one, like the POS's own USB logging (before, about 1 split in 5 cut a record in half). Files are still about 8 MB (a few bytes over). Meant for processing the recordings in Applanix POSPac MMS - **not yet tried in MMS**. Nothing changes in the commands or status. |
+| **After a reconnect** | When the POS link drops and comes back, the app starts a new file at the first whole record (a few hundred bytes of a broken record are dropped). The `files` count goes up by one. |
+
+**Which version has this:** all of it is in the installed app on ARAN59, **2026.12.07-47332f9**
+(installed 2026-12-07; the `hello` line reports `"version"`). Source: GitHub `main`, commit 47332f9
+and later. The 2026-11-29 changes are in 2026.11.29-de3b427 and later; the lever-arm warning-only
+change in 2026.12.02-0ce5914 and later.
 
 ## The idea in one paragraph
 
@@ -109,7 +117,7 @@ echo `"id"` if the command had one. Unknown fields should be ignored (more may b
 | `detail` | one plain sentence under the title |
 | **`ok_to_collect`** | **`logging` and `light == "green"`. Collect images only when true.** |
 | `session_folder` | full path of `...\SurveyorPOS_YYYYMMDD_HHMMSS` (empty until data is written) |
-| `files` | number of `.000/.001...` files written so far (8 MB each) |
+| `files` | number of `.000/.001...` files written so far (about 8 MB each, split between POS records; a reconnect starts a new file) |
 | `megabytes` | data written so far (about 130 MB per hour) |
 | `recording_s` | seconds since recording started |
 | `warnings` | list of logging-port warnings (missing groups, no data, zero lever arms) |
