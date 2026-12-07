@@ -1,4 +1,4 @@
-# CLAUDE.md - POS PPK Processor
+﻿# CLAUDE.md - POS PPK Processor
 
 Guide for Claude (or any coding agent) working in this repo. Read this first, then
 `docs/CONTEXT.md` for references and verified data facts, and `README.md` for user-facing
@@ -125,7 +125,7 @@ On the ARAN59 bench/van PC (2026-11-15): Python is `.uv\python` inside the proje
 written from Claude is private to Claude); the sample folder above is NOT there, so 7 sample
 tests skip. Real data there: `F:\SurveyorPOS_20261114_183242` (parked 40 min, processes at 98%
 fixed) and the Surveyor runs `F:\ExtrinsicAran59_*`. Installer: `packaging\build.ps1` ->
-installed `C:\Program Files\Fugro Roadware\ACSApps\POSProcessing` (version 2026.12.02-0ce5914);
+installed `C:\Program Files\Fugro Roadware\ACSApps\POSProcessing` (version 2026.12.07-47332f9);
 `POSProcessing.exe --cli ...` processes without the window.
 
 ## To do (priority order)
