@@ -47,6 +47,23 @@ Ignore: POS MV V5 guide (marine), POSPac GNSS-Inertial Tools manual (POSPac only
   Message 22 (DMI @14) match the ARAN database `ARAN59.dbo.PoslvConfiguration` (local SQL Server
   2017, Windows sign-in; angles in radians there). Writes tested on the truck: 1 mm GNSS Z (Msg 20)
   and DMI Z (Msg 22) changes taken while navigating and put back; Message 54 save accepted.
+- **GAMS** (ARAN59, dual antenna, 2026-11-29 / 12-07). Setup = Message 21 (44 bytes): floats from
+  record byte 10 = antenna separation 1.62005, baseline X/Y/Z -0.008 / 1.620 / 0.010 m, heading
+  calibration threshold 0.5 deg, heading correction 0.0, last float 0.01 (probably baseline
+  accuracy; 10 = unknown). Field names inferred by matching the ARAN database `GamsCalibration`
+  (newest row) and the ARAN "POS LV Configuration" screen; all three agree, and the POS had the
+  same values on 2026-11-14. ACS writes its setup to the POS every time it starts.
+  GAMS solution = **Group 9** (72-byte count). Body after the 26-byte time header, fields inferred
+  (they fit the POS LV layout from memory and the live values): byte 0 number of SVs; float @1
+  a-priori PDOP; float @5 computed antenna separation (1.6227 m vs 1.62 set); byte 9 **solution
+  status**; bytes 10-21 the 12 PRN slots (0xFF = empty); ushort @22 cycle-slip flag; double @24
+  GAMS heading (deg, matched the POS heading to 0.07 deg); double @32 GAMS heading RMS (deg).
+  **Status 0 = GAMS Online - verified 2026-12-07 against POSView.** Seen otherwise: 4 in the first
+  seconds after Navigate, 7 about a minute later (names not verified).
+  Parked, after Navigate (from ACS, or from this app with ACS stopped), GAMS came online and
+  heading RMS reached ~0.09 deg in 3.5 min and 0.056 deg in 15 min (Applanix guide says 0.015-0.020
+  within 2 min - not reached here). Without GAMS (after the 2026-11-29 lever-arm copy test) the
+  POS stayed in Fine alignment with heading RMS growing 1.7 -> 4 deg while parked.
 - **Antennas**: Applanix POS LV antennas are Trimble Zephyr 2 (`TRM57970.00` in NGS ngs20.atx);
   the POSView lever arm is to the antenna bottom (ARP). RTKLIB-EX 2.5.1 reads the antenna file
   from `file-rcvantfile` (not `file-rcvantp`).
