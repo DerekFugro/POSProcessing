@@ -63,7 +63,11 @@ Ignore: POS MV V5 guide (marine), POSPac GNSS-Inertial Tools manual (POSPac only
 - Groups logged on the trucks: 1 (~50 Hz), 2, 3, 9, 10, 11, 99 (1 Hz), 4 and 10006 (200 Hz),
   10001 and 10009 (raw GNSS streams), 5 (events, rare), plus 25 setup messages including
   Message 20 (counted on the ARAN69 `250518` sample, 75 files, 2026-12-07).
-- ARAN59 (2026-11-15) Ethernet logging: 1, 2, 3, 4, 9, 10, 11, 99, 10001, 10006 (no 5, no 10009;
-  Derek to tick them in POSView so the recording matches the USB logs for POSPac MMS).
+- ARAN59 (2026-11-15) Ethernet logging: 1, 2, 3, 4, 9, 10, 11, 99, 10001, 10006 (no 5, no 10009).
+  They are **already selected** (2026-12-07): the POS's logging list (Message 61, the only list
+  that holds 10001/10006 - inferred to be port 5603's) is 1, 2, 3, 4, 5, 6, 9, 10, 11, 99, 10001,
+  10006, 10009, 10011, 10012 at 50 Hz, but 5, 6, 10009, 10011 and 10012 send no data on this
+  truck (5/6 are event groups: only when an event input fires; why 10009 is empty is not known -
+  likely hardware or receiver output that ARAN69 has).
   Real data on that PC: `F:\SurveyorPOS_20261114_183242` (parked 40 min) and
   `F:\ExtrinsicAran59_20261115_*` (Surveyor test runs).
