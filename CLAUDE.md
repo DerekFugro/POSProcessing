@@ -1,4 +1,4 @@
-﻿# CLAUDE.md - POS PPK Processor
+# CLAUDE.md - POS PPK Processor
 
 Guide for Claude (or any coding agent) working in this repo. Read this first, then
 `docs/CONTEXT.md` for references and verified data facts, and `README.md` for user-facing
