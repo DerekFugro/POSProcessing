@@ -181,7 +181,9 @@ must be converted first.
 - Logging status (Diagnostics tab) shows data rate, current file and each group's rate; it warns if group
   1, 2, 3 or 10001 is missing.
 - Groups on the logging port are chosen in POSView (Logging > Ethernet Logging). Keep the same set
-  the crews log to USB (1, 2, 3, 4, 9, 10, 11, 99, 10001, 10006, 10009) so POSPac can also use it.
+  the crews log to USB (1, 2, 3, 4, 5, 9, 10, 11, 99, 10001, 10006, 10009) so POSPac MMS can also
+  use it (group 5 is an event group: it only shows when an event fires). The Surveyor repo's
+  `tools/pos_groups.py <recording folder>` lists the groups a recording holds.
 - POSView can stay open as normal. The PCS logging port accepted **two** recorders at once on
   2026-11-15 (two copies of this app, both with full 50 Hz data), so it is not limited to one
   connection; still, record with one program at a time to keep things simple.

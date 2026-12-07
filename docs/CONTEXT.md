@@ -61,7 +61,9 @@ Ignore: POS MV V5 guide (marine), POSPac GNSS-Inertial Tools manual (POSPac only
   collection is 12/13, which the V6 ICD table does not define (VBS is 11 there).
 - ARAN69 POS logs Time 1 and Time 2 as **UTC** (time-types byte 0x22); GPS-UTC = 18 s.
 - Groups logged on the trucks: 1 (~50 Hz), 2, 3, 9, 10, 11, 99 (1 Hz), 4 and 10006 (200 Hz),
-  10001 and 10009 (raw GNSS streams), plus 25 setup messages including Message 20.
-- ARAN59 (2026-11-15) Ethernet logging: 1, 2, 3, 4, 9, 10, 11, 99, 10001, 10006 (no 10009).
+  10001 and 10009 (raw GNSS streams), 5 (events, rare), plus 25 setup messages including
+  Message 20 (counted on the ARAN69 `250518` sample, 75 files, 2026-12-07).
+- ARAN59 (2026-11-15) Ethernet logging: 1, 2, 3, 4, 9, 10, 11, 99, 10001, 10006 (no 5, no 10009;
+  Derek to tick them in POSView so the recording matches the USB logs for POSPac MMS).
   Real data on that PC: `F:\SurveyorPOS_20261114_183242` (parked 40 min) and
   `F:\ExtrinsicAran59_20261115_*` (Surveyor test runs).
