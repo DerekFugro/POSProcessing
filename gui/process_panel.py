@@ -28,7 +28,8 @@ MARGIN = 8
 SPACING = 6
 PROGRESS_STEPS = 1000
 CLOSE_WAIT_MS = 5000
-PCS_FILTER = "POS log files (*.0[0-9][0-9]);;All files (*)"
+# .000 - .999. Plain ? wildcards: the Windows file dialog does not understand [0-9] and showed nothing.
+PCS_FILTER = "POS log files (" + " ".join(f"*.{d}??" for d in range(10)) + ");;All files (*)"
 RATE_CHOICES = [("10 Hz", 10.0), ("1 Hz", 1.0), ("All epochs (~50 Hz)", 0.0)]
 
 
