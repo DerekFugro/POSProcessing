@@ -21,17 +21,19 @@ still works the same. Everything below was run against the real POS (ARAN, PCS a
 | **Lever-arm copy puts the POS in Standby** | While the crew copies lever arms (Record tab button), the light is orange `Changing the POS lever arms...`, then the POS realigns (`Wait - POS is aligning`, needs static then a short drive). Copy is blocked while recording. |
 | **Processing finds the runs by itself** | `Process waiting recordings` (Process tab) or `POSProcessing.exe --cli --pending F:\` processes every unprocessed recording into `<session_folder>\PPK\`; `PPK\ppk_status.json` says `done` / `waiting` / `failed`. See "After post-processing" below. |
 
-### What changed for Surveyor on 2026-12-07 (still protocol 2: nothing to change on the Surveyor side)
+### What changed for Surveyor on 2026-12-07 / 12-08 (still protocol 2: nothing to change on the Surveyor side)
 
 | Change | What Surveyor sees / should do |
 |---|---|
-| **POS files split only between records** | Each `.000/.001...` file now starts with a whole POS record and ends with one, like the POS's own USB logging (before, about 1 split in 5 cut a record in half). Files are still about 8 MB (a few bytes over). Meant for processing the recordings in Applanix POSPac MMS - **not yet tried in MMS**. Nothing changes in the commands or status. |
+| **POS files split only between records** | Each `.000/.001...` file now starts with a whole POS record and ends with one, like the POS's own USB logging (before, about 1 split in 5 cut a record in half). Files are still about 8 MB (a few bytes over). Nothing changes in the commands or status. |
+| **The recordings process in POSPac MMS** (checked 2026-12-08) | Derek processed the 2026-12-07 run (`ExtrinsicAran59_20261207_135652`, files `.000-.042`) in Applanix POSPac MMS straight from these `LV_1_*` files (MMS read the IMU, GNSS, GAMS and setup; SBET out). See "Accuracy check against POSPac MMS" below. |
 | **After a reconnect** | When the POS link drops and comes back, the app starts a new file at the first whole record (a few hundred bytes of a broken record are dropped). The `files` count goes up by one. |
+| **`waiting` now clears by itself** (2026-12-08) | Before, a run processed on the day it was recorded could stay `waiting` in `ppk_status.json` for good (NOAA's list of the day was kept from before the day was posted). Now that list is downloaded again, so the next **Process waiting recordings** / `--pending` run after NOAA posts (usually next day) processes it. |
 
-**Which version has this:** all of it is in the installed app on ARAN59, **2026.12.07-47332f9**
-(installed 2026-12-07; the `hello` line reports `"version"`). Source: GitHub `main`, commit 47332f9
-and later. The 2026-11-29 changes are in 2026.11.29-de3b427 and later; the lever-arm warning-only
-change in 2026.12.02-0ce5914 and later.
+**Which version has this:** all of it is in the installed app on ARAN59, **2026.12.08-4f9f80b**
+(installed 2026-12-08; the `hello` line reports `"version"`). Source: GitHub `main`, commit 4f9f80b
+and later. File splits between records: 2026.12.07-47332f9 and later. The 2026-11-29 changes are in
+2026.11.29-de3b427 and later; the lever-arm warning-only change in 2026.12.02-0ce5914 and later.
 
 ## The idea in one paragraph
 
@@ -375,6 +377,27 @@ a run's CSVs hold post-processed values yet.
   processed data is left untouched (no `.old`).
 - Files are found next to the session folder first (same relative layout), so a copied run
   folder updates the copy, never the original.
+
+### Accuracy check against POSPac MMS (2026-12-08)
+
+The 2026-12-07 run (`F:\ExtrinsicAran59_20261207_135652`, truck parked 2.6 h, 12 marks: ROW and
+ForwardRight Position1-6) was processed both ways: this app (NOAA bases LOYO / LS02 / CORB, 82%
+fixed) and Applanix POSPac MMS (Trimble PP-RTX, with the IMU). Each mark CSV's mean position
+compared with the MMS SBET over the same 2 minutes:
+
+| | North | East | Height |
+|---|---|---|---|
+| Updated CSV (this app's PPK) - MMS | +1 to +12 cm | -6 to +2 cm | -28 to +4 cm (mean -15) |
+| `.csv.old` (real-time) - MMS | +55 to +57 cm | +71 to +73 cm | -44 to -49 cm |
+
+- Horizontal: the updated CSVs agree with MMS within 3-12 cm (mean 7 cm). The real-time values
+  were ~90 cm off at every stop - **use the CSVs only after they are updated** (`.csv.old` present).
+- Height: this app is ~15 cm lower than MMS on average; the 3 float stops (ROW Position1-3) were
+  the lowest (-22 to -28 cm). Which one is right is **not known yet** (MMS PP-RTX is not truth
+  either); a surveyed point will settle it.
+- Real-time roll / pitch (kept in the CSVs) agreed with MMS within 0.02 / 0.01 deg (95% of the run);
+  real-time heading within 0.15 deg at every mark.
+- Parked only: driving has not been compared yet.
 
 ## Where this lives in the code
 
