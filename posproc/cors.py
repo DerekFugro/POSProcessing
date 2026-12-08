@@ -27,6 +27,11 @@ from .geo import ecef_to_geodetic, geodetic_to_ecef
 COORD_PATH = "coord/coord_20/itrf2020_xyz.comp.txt"
 COORD_MAX_AGE_S = 30 * 86400
 TIMEOUT = 60
+# NOAA posts a day's files over the following day or so. A day list saved before then is
+# incomplete: download it again when it is older than this (2026-12-08: a list saved on the day
+# itself was kept for good and the recording stayed "waiting for NOAA data").
+DAY_LIST_FINAL_AFTER_S = 2 * 86400     # after the day ends (UTC): the list no longer changes
+DAY_LIST_REFRESH_S = 3600
 
 
 class CorsError(RuntimeError):
@@ -101,7 +106,16 @@ class CorsClient:
     def sites_on_day(self, day: dt.date) -> set[str]:
         doy = day.timetuple().tm_yday
         rel = f"rinex/{day.year}/{doy:03d}/{day.year}.{doy:03d}.files.list"
-        f = self._get(rel, self.cache / "lists" / f"{day.year}.{doy:03d}.files.list")
+        dest = self.cache / "lists" / f"{day.year}.{doy:03d}.files.list"
+        final_from = dt.datetime(day.year, day.month, day.day, tzinfo=dt.timezone.utc).timestamp() \
+            + 86400 + DAY_LIST_FINAL_AFTER_S
+        max_age = None if dest.exists() and dest.stat().st_mtime >= final_from else DAY_LIST_REFRESH_S
+        try:
+            f = self._get(rel, dest, max_age)
+        except requests.RequestException:
+            if not dest.exists():                    # offline: an older list is better than none
+                raise
+            f = dest
         if f is None:
             return set()
         return set(re.findall(rf"rinex/{day.year}/{doy:03d}/(\w{{4}})/\w{{4}}{doy:03d}0\.\d\do\.gz",
